@@ -105,8 +105,10 @@ powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -PR 12
 powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -PR 12,15
 ```
 
-Vários PRs se separam por vírgula (`-PR 12,15`) ou por espaço (`-PR 12 15`). Número inválido
-(texto, zero ou negativo) é recusado antes de qualquer coisa ser feita.
+Vários PRs: separe por vírgula (`-PR 12,15`) ou coloque os números entre aspas, separados por
+espaço (`-PR "12 15"`). Sem aspas, `-PR 12 15` não funciona no PowerShell (erro
+`PositionalParameterNotFound`), porque o espaço separa os argumentos. Número inválido (texto,
+zero ou negativo) é recusado antes de qualquer coisa ser feita.
 
 Sem `-ModoCelular`, as portas ficam só no loopback. Com `-ModoCelular`, veja a seção acima.
 
