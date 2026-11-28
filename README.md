@@ -9,7 +9,7 @@ Sistema para dividir contas entre amigos.
 | Parte | Tecnologias |
 | --- | --- |
 | Web (`apps/web`) | React, TypeScript, Vite, Tailwind |
-| API (`apps/api`) | Python 3.12, FastAPI, SQLAlchemy, Alembic, pytest |
+| API (`apps/api`) | Python 3.12, FastAPI, pytest; previstos: SQLAlchemy, Alembic |
 | Banco | PostgreSQL 16 |
 | Infra | Docker Compose, GitHub Actions |
 

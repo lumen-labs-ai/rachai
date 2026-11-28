@@ -12,7 +12,7 @@ Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 flowchart LR
   B[Navegador] -->|arquivos da aplicação| W[web<br/>Vite + React<br/>:5173]
   B -->|HTTP + JSON| A[api<br/>FastAPI<br/>:8000]
-  A -->|SQLAlchemy| D[(db<br/>PostgreSQL 16)]
+  A -.->|SQLAlchemy, previsto| D[(db<br/>PostgreSQL 16)]
 ```
 
 Um monorepo, duas aplicações e um banco. No ambiente local, o Docker Compose sobe os
@@ -34,7 +34,8 @@ docker-compose.yml     Ambiente local
 
 ## API (`apps/api`)
 
-Python 3.12, FastAPI, Pydantic, SQLAlchemy 2, Alembic e pytest.
+Python 3.12, FastAPI, Pydantic e pytest. Previstos, ainda não instalados: SQLAlchemy 2 e
+Alembic.
 
 Organização por camadas, criadas quando houver o que colocar nelas:
 
@@ -52,8 +53,9 @@ Organização por camadas, criadas quando houver o que colocar nelas:
 
 ## Web (`apps/web`)
 
-React, TypeScript, Vite e Tailwind. Bibliotecas previstas: React Router (rotas), TanStack
-Query (dados do servidor), Vitest e Testing Library (testes).
+React, TypeScript, Vite e Tailwind, com Vitest e Testing Library para testes. Bibliotecas
+previstas, ainda não instaladas: React Router (rotas) e TanStack Query (dados do
+servidor).
 
 - O acesso à API fica concentrado em um módulo; componentes não montam URLs.
 - Dados do servidor ficam no TanStack Query. Estado global próprio só com necessidade

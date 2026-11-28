@@ -8,7 +8,8 @@ Leia também [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) e [docs/api.md](docs/a
 Rachaí é um sistema para dividir contas entre amigos.
 
 - `apps/web`: React, TypeScript, Tailwind, Vite
-- `apps/api`: Python 3.12, FastAPI, SQLAlchemy 2, Alembic, pytest
+- `apps/api`: Python 3.12, FastAPI, pytest (previstos, ainda não instalados: SQLAlchemy 2
+  e Alembic)
 - Banco: PostgreSQL 16
 - Infra: Docker Compose e GitHub Actions
 
