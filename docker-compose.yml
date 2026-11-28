@@ -48,7 +48,7 @@ services:
         exec 9>/locks/install.lock
         flock 9
         if ! cmp -s package-lock.json node_modules/.rachai-lock 2>/dev/null; then
-          npm ci && cp package-lock.json node_modules/.rachai-lock
+          npm ci && cp package-lock.json node_modules/.rachai-lock || exit 1
         fi
         flock -u 9
         exec "$$@"
