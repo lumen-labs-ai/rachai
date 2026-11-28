@@ -2,7 +2,8 @@
 
 Sistema para dividir contas entre amigos.
 
-> **Estado atual:** fundação do projeto. Ainda não há funcionalidades de produto.
+> **Estado atual:** o web tem as telas de grupos e participantes. Para elas funcionarem
+> com dados reais, a API precisa ter as rotas de [docs/api.md](docs/api.md).
 
 ## Stack
 
@@ -34,6 +35,19 @@ Os valores padrão já funcionam em desenvolvimento. Para mudar algum, copie
 `.env.example` para `.env` e edite a cópia, que não é versionada.
 
 Para parar, use `Ctrl+C` e depois `docker compose down`.
+
+### Web com dados simulados
+
+Para ver as telas sem a API, com Node 22.22 ou mais novo:
+
+```bash
+cd apps/web
+npm ci
+npm run dev:mock
+```
+
+Abra <http://localhost:5173>. Os dados são simulados conforme o contrato e ficam
+salvos só no navegador. A tela mostra um aviso enquanto esse modo está ligado.
 
 ## Testes e lint
 

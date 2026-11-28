@@ -56,15 +56,22 @@ Organização por camadas, criadas quando houver o que colocar nelas:
 
 ## Web (`apps/web`)
 
-React, TypeScript, Vite e Tailwind, com Vitest e Testing Library para testes. Bibliotecas
-previstas, ainda não instaladas: React Router (rotas) e TanStack Query (dados do
-servidor).
+React, TypeScript, Vite e Tailwind, com React Router (rotas), TanStack Query (dados do
+servidor) e Vitest com Testing Library (testes).
+
+| Pasta em `apps/web/src` | Responsabilidade |
+| --- | --- |
+| `pages/` | uma tela por rota: `/` (grupos) e `/grupos/:groupId` (participantes) |
+| `components/` | partes reaproveitadas das telas |
+| `api/` | chamadas, tipos, erros, consultas e a API simulada |
+| `lib/` | funções sem interface, como a conferência de nomes |
 
 - O acesso à API fica concentrado em um módulo; componentes não montam URLs.
 - Dados do servidor ficam no TanStack Query. Estado global próprio só com necessidade
   real.
 - Enquanto uma rota não existe, o frontend usa dados simulados que seguem
-  `docs/api.md`.
+  `docs/api.md`: `npm run dev:mock`. Os testes usam a mesma simulação, que não entra no
+  build normal.
 
 ## Dados
 
