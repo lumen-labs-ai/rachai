@@ -1,0 +1,48 @@
+# Ambiente de desenvolvimento: `docker compose up --build`
+# Valores padrão já funcionam; para mudar, copie .env.example para .env.
+name: rachai
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rachai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rachai_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-rachai}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rachai} -d ${POSTGRES_DB:-rachai}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./apps/api
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rachai}:${POSTGRES_PASSWORD:-rachai_dev}@db:5432/${POSTGRES_DB:-rachai}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./apps/api:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./apps/web
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./apps/web:/app
+      - web_node_modules:/app/node_modules
+    depends_on:
+      - api
+
+volumes:
+  db_data:
+  web_node_modules:
