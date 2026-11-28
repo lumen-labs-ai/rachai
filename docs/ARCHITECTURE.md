@@ -94,8 +94,8 @@ da implementação, para backend e frontend trabalharem em paralelo.
 
 A cada PR, o GitHub Actions deve rodar:
 
-- API: lint (ruff) e testes (pytest) com PostgreSQL.
-- Web: lint, testes (Vitest) e build.
+- API: lint e formatação (ruff) e testes (pytest) com PostgreSQL.
+- Web (Node 22): lint (oxlint), testes (Vitest) e build.
 
 Regras de negócio, em especial cálculos com dinheiro, têm testes com casos de borda.
 

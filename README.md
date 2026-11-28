@@ -28,6 +28,10 @@ docker compose up --build
 | Web | <http://localhost:5173> |
 | API | <http://localhost:8000> |
 | Saúde da API | <http://localhost:8000/health> responde `200` com `{"status":"ok"}` |
+| PostgreSQL | `localhost:5432` |
+
+Os valores padrão já funcionam em desenvolvimento. Para mudar algum, copie
+`.env.example` para `.env` e edite a cópia, que não é versionada.
 
 Para parar, use `Ctrl+C` e depois `docker compose down`.
 
@@ -36,6 +40,7 @@ Para parar, use `Ctrl+C` e depois `docker compose down`.
 ```bash
 # API
 docker compose run --rm api ruff check .
+docker compose run --rm api ruff format --check .
 docker compose run --rm api pytest
 
 # Web
