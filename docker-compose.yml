@@ -36,6 +36,18 @@ services:
 
   web:
     build: ./apps/web
+    # O volume web_node_modules guarda as dependências e não é atualizado pelo build. Por
+    # isso, antes de cada comando, o container reinstala com npm ci só quando o
+    # package-lock.json muda (vale para `up` e para `run`).
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if ! cmp -s package-lock.json node_modules/.rachai-lock 2>/dev/null; then
+          npm ci && cp package-lock.json node_modules/.rachai-lock
+        fi && exec "$$@"
+      - --
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     ports:
