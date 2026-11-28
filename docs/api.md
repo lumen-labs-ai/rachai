@@ -77,7 +77,7 @@ problema é o corpo inteiro. Vem no máximo um erro por campo.
 | --- | --- |
 | `required` | campo ou corpo ausente, `null`, vazio ou só com espaços |
 | `invalid_type` | tipo errado, como número em `name` ou lista no lugar do objeto |
-| `invalid_characters` | caracteres de controle, ou nome sem nenhum caractere visível |
+| `invalid_characters` | caractere de controle, invisível ou não permitido, ou nome sem letra, número, pontuação ou símbolo |
 | `too_long` | acima do limite de caracteres |
 | `unknown_field` | campo que a rota não aceita |
 | `invalid_json` | corpo que não é JSON válido |
@@ -94,8 +94,8 @@ Valem para o `name` de grupo e de participante. A API aplica nesta ordem:
 2. Normaliza em Unicode NFC.
 3. Remove espaços das pontas e troca cada sequência de espaços em branco (inclusive
    tabulação e quebra de linha) por um espaço.
-4. Rejeita os caracteres de controle restantes e surrogates isolados, categorias Unicode
-   `Cc` e `Cs` (`invalid_characters`).
+4. Rejeita [caracteres não permitidos](#caracteres-não-permitidos), como os de controle
+   que restarem e os invisíveis (`invalid_characters`).
 5. Rejeita o resultado vazio (`required`).
 6. Exige ao menos uma letra, número, pontuação ou símbolo, categorias `L`, `N`, `P` ou
    `S` (`invalid_characters`).
@@ -104,6 +104,63 @@ Valem para o `name` de grupo e de participante. A API aplica nesta ordem:
 
 O nome é salvo e devolvido já normalizado. Na tela, conte com `[...name].length`, porque
 `name.length` e `maxLength` contam um emoji como 2 ou mais.
+
+### Caracteres não permitidos
+
+Sem esta regra, `Ana` e `Ana` seguido de um caractere invisível seriam dois participantes
+com o mesmo nome na tela. A API não remove esses caracteres em silêncio: recusa o nome.
+
+| Rejeitado | Exceção |
+| --- | --- |
+| Todas as categorias Unicode `C`: `Cc` (controle), `Cf` (formato, como U+200B, U+00AD e U+FEFF), `Cs` (surrogate), `Co` (uso privado) e `Cn` (não atribuído) | U+200D dentro de um emoji composto |
+| U+FE00 a U+FE0F (seletores de variação) | U+FE0F depois de um símbolo ou em tecla numérica |
+| Invisíveis de outras categorias: U+034F, U+115F, U+1160, U+17B4, U+17B5, U+180B a U+180D, U+180F, U+2800, U+3164, U+FFA0 e U+E0100 a U+E01EF | nenhuma |
+
+As exceções valem somente nestas posições:
+
+- **U+200D:** o caractere anterior é das categorias `So` ou `Sk`, ou é U+FE0F; o seguinte é
+  `So` ou `Sm`. No começo ou no fim do nome, ou entre letras, é rejeitado.
+- **U+FE0F:** o caractere anterior é das categorias `S` ou `P` e vale U+00A9 ou mais; ou é
+  `#`, `*` ou um dígito de `0` a `9`, e o seguinte é U+20E3.
+
+Exemplos, com o nome escrito como em JSON:
+
+| `name` enviado | Resultado |
+| --- | --- |
+| `"Ana\u200B"` | `400`, `invalid_characters` |
+| `"Ana\u200D"` | `400`, `invalid_characters` |
+| `"An\u00ADa"` | `400`, `invalid_characters` |
+| `"Ana\uFE0F"` | `400`, `invalid_characters` |
+| `"Ana 👩\u200D💻"` | aceito |
+| `"Ana ❤\uFE0F"` | aceito |
+
+Corpo do erro:
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Dados inválidos.",
+    "fields": [
+      {
+        "field": "name",
+        "code": "invalid_characters",
+        "message": "O nome tem caracteres não permitidos."
+      }
+    ]
+  }
+}
+```
+
+Limites conhecidos:
+
+- Bandeiras de regiões, como a da Escócia, usam caracteres `Cf` e são rejeitadas.
+- Emojis mais novos que a versão do Unicode usada pelo Python da API contam como não
+  atribuídos e são rejeitados.
+- Nomes apenas parecidos continuam diferentes, como os escritos com letras iguais de
+  alfabetos distintos, ou um símbolo com e sem U+FE0F.
+
+A implementação deve ter um teste para cada exemplo acima.
 
 ## Objetos
 
@@ -203,6 +260,10 @@ Requisição
 
 A comparação de nomes ignora maiúsculas e minúsculas, mas diferencia acentos: com `João`
 no grupo, `joão` é recusado e `Joao` é aceito. O mesmo nome pode existir em outro grupo.
+
+A comparação é a do `lower()` do PostgreSQL, aplicada ao nome já normalizado, e quem a
+garante é o [índice único](ARCHITECTURE.md#modelo-de-dados). A API não compara com outro
+algoritmo: o `casefold()` do Python, por exemplo, trata `ß` como `ss`, e o `lower()` não.
 
 Resposta de sucesso: `201`
 
