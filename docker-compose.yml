@@ -23,6 +23,7 @@ services:
     build: ./apps/api
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rachai}:${POSTGRES_PASSWORD:-rachai_dev}@db:5432/${POSTGRES_DB:-rachai}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     ports:
       - "8000:8000"
     volumes:
