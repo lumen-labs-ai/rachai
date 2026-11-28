@@ -56,18 +56,19 @@ Todo erro tratado pela API tem este corpo:
 
 | Status | `error.code` | Quando |
 | --- | --- | --- |
+| `400` | `validation_error` | requisição inválida |
 | `404` | `group_not_found` | o grupo não existe |
 | `404` | `not_found` | a rota não existe |
 | `405` | `method_not_allowed` | método não aceito na rota |
 | `409` | `participant_name_taken` | já há participante com esse nome no grupo |
-| `422` | `validation_error` | requisição inválida |
 | `500` | `internal_error` | falha inesperada; sem detalhes internos |
 
-O formato vale também para os erros que o FastAPI gera sozinho (`404`, `405` e `422`).
+O formato vale também para os erros que o FastAPI gera sozinho. Erro de validação, que no
+FastAPI seria `422`, responde `400` nesta API (inclusive na documentação em `/docs`).
 Falha de rede ou resposta fora deste formato (pode ocorrer em um `500`): a tela mostra uma
 mensagem genérica e permite tentar de novo.
 
-### Erros de campo (`422`)
+### Erros de campo (`400`)
 
 `field` é o nome do campo, `group_id` para o parâmetro do caminho, ou `body` quando o
 problema é o corpo inteiro. Vem no máximo um erro por campo.
@@ -82,7 +83,7 @@ problema é o corpo inteiro. Vem no máximo um erro por campo.
 | `invalid_json` | corpo que não é JSON válido |
 | `invalid_format` | `group_id` que não é um UUID |
 
-Ordem de verificação da requisição: validação (`422`), existência do grupo (`404`),
+Ordem de verificação da requisição: validação (`400`), existência do grupo (`404`),
 conflito (`409`).
 
 ## Regras para nomes
@@ -129,6 +130,8 @@ O nome é salvo e devolvido já normalizado. Na tela, conte com `[...name].lengt
 
 Cria um grupo, sem participantes.
 
+- Autenticação: não
+
 Requisição
 
 ```json
@@ -156,12 +159,14 @@ Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
-| `422` | `validation_error` | corpo ou `name` inválido |
+| `400` | `validation_error` | corpo ou `name` inválido |
 
 ### GET /groups
 
 Lista todos os grupos, do mais novo para o mais antigo (`created_at` decrescente;
 empate por `id`).
+
+- Autenticação: não
 
 Resposta de sucesso: `200`
 
@@ -182,6 +187,8 @@ Não há rota para um grupo só: a tela obtém o nome do grupo nesta lista.
 ### POST /groups/{group_id}/participants
 
 Adiciona um participante ao grupo, pelo nome.
+
+- Autenticação: não
 
 Requisição
 
@@ -212,9 +219,21 @@ Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
-| `422` | `validation_error` | `group_id`, corpo ou `name` inválido |
+| `400` | `validation_error` | `group_id`, corpo ou `name` inválido |
 | `404` | `group_not_found` | o grupo não existe |
 | `409` | `participant_name_taken` | nome já usado no grupo |
+
+Corpo do `404`:
+
+```json
+{
+  "error": {
+    "code": "group_not_found",
+    "message": "Grupo não encontrado.",
+    "fields": []
+  }
+}
+```
 
 Corpo do `409`:
 
@@ -232,6 +251,8 @@ Corpo do `409`:
 
 Lista os participantes do grupo, na ordem em que foram adicionados (`created_at`
 crescente; empate por `id`).
+
+- Autenticação: não
 
 Resposta de sucesso: `200`
 
@@ -252,8 +273,11 @@ Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
-| `422` | `validation_error` | `group_id` não é um UUID |
+| `400` | `validation_error` | `group_id` não é um UUID |
 | `404` | `group_not_found` | o grupo não existe |
+
+Os corpos de `400` e `404` seguem o [formato de erros](#formato-de-erros), como nos
+exemplos acima.
 
 <!--
 Modelo para cada rota nova. Copie para a seção "Rotas" e inclua na tabela do início.
@@ -261,6 +285,8 @@ Modelo para cada rota nova. Copie para a seção "Rotas" e inclua na tabela do i
 ### MÉTODO /caminho
 
 Descrição em uma frase.
+
+- Autenticação: sim | não
 
 Requisição
 
