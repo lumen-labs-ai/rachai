@@ -2,14 +2,16 @@
 
 Sistema para dividir contas entre amigos.
 
-> **Estado atual:** fundação do projeto. Ainda não há funcionalidades de produto.
+> **Estado atual:** a API cria e lista grupos e participantes. Não há login: use somente
+> neste computador ou em rede de confiança, com dados fictícios
+> ([ADR 0003](docs/adr/0003-sem-login.md)).
 
 ## Stack
 
 | Parte | Tecnologias |
 | --- | --- |
 | Web (`apps/web`) | React, TypeScript, Vite, Tailwind |
-| API (`apps/api`) | Python 3.12, FastAPI, pytest; previstos: SQLAlchemy, Alembic |
+| API (`apps/api`) | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, pytest |
 | Banco | PostgreSQL 16 |
 | Infra | Docker Compose, GitHub Actions |
 
@@ -20,8 +22,12 @@ Você precisa de Git e Docker com Docker Compose.
 ```bash
 git clone https://github.com/lumen-labs-ai/rachai.git
 cd rachai
+docker compose run --rm --build api alembic upgrade head
 docker compose up --build
 ```
+
+O primeiro comando do Docker cria as tabelas no banco. Rode-o de novo sempre que houver
+migração nova; repetir não apaga dados.
 
 | Serviço | Endereço |
 | --- | --- |
@@ -38,7 +44,7 @@ Para parar, use `Ctrl+C` e depois `docker compose down`.
 ## Testes e lint
 
 ```bash
-# API
+# API (os testes usam um banco separado, com o final `_test`, criado por eles)
 docker compose run --rm api ruff check .
 docker compose run --rm api ruff format --check .
 docker compose run --rm api pytest

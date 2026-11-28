@@ -6,15 +6,16 @@ aqui antes da implementação.
 | Rota | Situação |
 | --- | --- |
 | `GET /health` | implementada |
-| [`POST /groups`](#post-groups) | contrato, ainda não implementada |
-| [`GET /groups`](#get-groups) | contrato, ainda não implementada |
-| [`POST /groups/{group_id}/participants`](#post-groupsgroup_idparticipants) | contrato, ainda não implementada |
-| [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants) | contrato, ainda não implementada |
+| [`POST /groups`](#post-groups) | implementada |
+| [`GET /groups`](#get-groups) | implementada |
+| [`POST /groups/{group_id}/participants`](#post-groupsgroup_idparticipants) | implementada |
+| [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants) | implementada |
 
 ## Convenções
 
 - Endereço local: `http://localhost:8000`. Sem prefixo de versão e sem barra no final.
-- Corpo em JSON, com `Content-Type: application/json`. Campos em `snake_case`.
+- Corpo em JSON, com `Content-Type: application/json`. Campos em `snake_case`. Com outro
+  tipo, ou sem o cabeçalho, o corpo não é lido como JSON e a resposta é `400`.
 - Identificadores são UUID em texto.
 - Datas e horas em ISO 8601, em UTC: `2026-12-01T14:30:00Z`. Podem trazer fração de
   segundo.
