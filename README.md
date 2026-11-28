@@ -2,8 +2,7 @@
 
 Sistema para dividir contas entre amigos.
 
-> **Estado atual:** o web tem as telas de grupos e participantes. Para elas funcionarem
-> com dados reais, a API precisa ter as rotas de [docs/api.md](docs/api.md).
+> **Estado atual:** fundação do projeto. Ainda não há funcionalidades de produto.
 
 ## Stack
 
