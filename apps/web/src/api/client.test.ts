@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { API_URL } from '../config'
 import { addParticipant, createGroup, listGroups, REQUEST_TIMEOUT_MS } from './client'
 import { ApiError } from './errors'
 import { shouldRetry } from './queryClient'
@@ -18,7 +19,7 @@ describe('cliente da API', () => {
     await expect(listGroups()).resolves.toEqual([group])
 
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('http://localhost:8000/groups')
+    expect(url).toBe(`${API_URL}/groups`)
     expect(init.method).toBe('GET')
     expect(init.body).toBeUndefined()
   })
@@ -29,7 +30,7 @@ describe('cliente da API', () => {
     await createGroup('Praia')
 
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('http://localhost:8000/groups')
+    expect(url).toBe(`${API_URL}/groups`)
     expect(init.method).toBe('POST')
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
     expect(init.body).toBe('{"name":"Praia"}')
@@ -40,7 +41,7 @@ describe('cliente da API', () => {
 
     await expect(addParticipant('a/b?c', 'Ana')).rejects.toThrow(ApiError)
 
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/groups/a%2Fb%3Fc/participants')
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API_URL}/groups/a%2Fb%3Fc/participants`)
   })
 
   it('transforma o erro do contrato em ApiError', async () => {
