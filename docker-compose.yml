@@ -23,6 +23,9 @@ services:
 
   api:
     build: ./apps/api
+    # Aplica as migrações antes de responder. Rodar de novo com o banco já migrado é
+    # seguro: o Alembic só executa o que falta e não apaga dados.
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rachai}:${POSTGRES_PASSWORD:-rachai_dev}@db:5432/${POSTGRES_DB:-rachai}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
