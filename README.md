@@ -1,1 +1,58 @@
-# rachai
+# Rachaí
+
+Sistema para dividir contas entre amigos.
+
+> **Estado atual:** fundação do projeto. Ainda não há funcionalidades de produto.
+
+## Stack
+
+| Parte | Tecnologias |
+| --- | --- |
+| Web (`apps/web`) | React, TypeScript, Vite, Tailwind |
+| API (`apps/api`) | Python 3.12, FastAPI, SQLAlchemy, Alembic, pytest |
+| Banco | PostgreSQL 16 |
+| Infra | Docker Compose, GitHub Actions |
+
+## Como rodar
+
+Você precisa de Git e Docker com Docker Compose.
+
+```bash
+git clone https://github.com/lumen-labs-ai/rachai.git
+cd rachai
+docker compose up --build
+```
+
+| Serviço | Endereço |
+| --- | --- |
+| Web | <http://localhost:5173> |
+| API | <http://localhost:8000> |
+| Saúde da API | <http://localhost:8000/health> responde `200` com `{"status":"ok"}` |
+
+Para parar, use `Ctrl+C` e depois `docker compose down`.
+
+## Testes e lint
+
+```bash
+# API
+docker compose run --rm api ruff check .
+docker compose run --rm api pytest
+
+# Web
+docker compose run --rm web npm run lint
+docker compose run --rm web npm run test
+docker compose run --rm web npm run build
+```
+
+## Documentação
+
+- [Arquitetura](docs/ARCHITECTURE.md)
+- [Contrato da API](docs/api.md)
+- [Decisões de arquitetura (ADRs)](docs/adr/)
+- [Como contribuir (AGENTS.md)](AGENTS.md)
+
+## Contribuindo
+
+Abra uma issue pelo template, trabalhe em uma branch e envie um pull request. O fluxo
+completo está no [AGENTS.md](AGENTS.md). Este repositório é público: não inclua segredos
+nem dados pessoais.
