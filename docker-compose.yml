@@ -10,7 +10,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rachai_dev}
       POSTGRES_DB: ${POSTGRES_DB:-rachai}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # Só o loopback do computador. O endereço é fixo aqui, de propósito: nenhuma
+      # variável do .env deve abrir a porta para a rede.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
@@ -25,7 +27,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rachai}:${POSTGRES_PASSWORD:-rachai_dev}@db:5432/${POSTGRES_DB:-rachai}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./apps/api:/app
     depends_on:
@@ -37,7 +39,7 @@ services:
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     volumes:
       - ./apps/web:/app
       - web_node_modules:/app/node_modules
