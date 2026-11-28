@@ -1,8 +1,8 @@
 # Arquitetura do Rachaí
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
-técnica e o desenho da primeira funcionalidade, grupos e participantes, já implementada na
-API.
+técnica, grupos e participantes (implementados) e despesas com divisão igual (definidas,
+ainda não implementadas).
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -81,6 +81,8 @@ servidor) e Vitest com Testing Library (testes).
 
 ### Modelo de dados
 
+#### Grupos e participantes
+
 Criado pela migração `0001`.
 
 ```mermaid
@@ -124,6 +126,62 @@ Classes `Group` e `Participant`; tabelas `groups` e `participants`.
   salvar.
 - Não há exclusão: a chave estrangeira não tem `ON DELETE CASCADE`.
 
+#### Despesas
+
+Previsto para uma migração nova, depois da `0001`.
+
+```mermaid
+erDiagram
+  groups ||--o{ expenses : tem
+  participants ||--o{ expenses : pagou
+  expenses ||--|{ expense_shares : divide
+  participants ||--o{ expense_shares : deve
+  expenses {
+    uuid id PK
+    uuid group_id FK
+    uuid paid_by_id FK
+    varchar_100 description
+    bigint amount_cents
+    timestamptz created_at
+  }
+  expense_shares {
+    uuid expense_id PK, FK
+    uuid participant_id PK, FK
+    bigint share_cents
+  }
+```
+
+Classes `Expense` e `ExpenseShare`; tabelas `expenses` e `expense_shares`. Todas as
+colunas são obrigatórias.
+
+| Tabela | Coluna | Tipo | Regras |
+| --- | --- | --- | --- |
+| `expenses` | `id` | `uuid` | chave primária, gerada pela API |
+| `expenses` | `group_id` | `uuid` | referencia `groups.id` |
+| `expenses` | `paid_by_id` | `uuid` | referencia `participants.id` |
+| `expenses` | `description` | `varchar(100)` | repetição permitida |
+| `expenses` | `amount_cents` | `bigint` | total da despesa |
+| `expenses` | `created_at` | `timestamptz` | padrão `now()` |
+| `expense_shares` | `expense_id` | `uuid` | referencia `expenses.id` |
+| `expense_shares` | `participant_id` | `uuid` | referencia `participants.id` |
+| `expense_shares` | `share_cents` | `bigint` | parte da pessoa |
+
+| Índice ou restrição | Definição | Motivo |
+| --- | --- | --- |
+| `pk_expense_shares` | chave primária `(expense_id, participant_id)` | uma parte por pessoa; atende a busca por despesa |
+| `ix_expenses_group_id_created_at` | `(group_id, created_at)` | lista as despesas do grupo |
+| `ck_expenses_description_not_empty` | `description <> ''` | proteção além da API |
+| `ck_expenses_amount_cents_range` | `amount_cents BETWEEN 1 AND 100000000` | proteção além da API |
+| `ck_expense_shares_share_cents_not_negative` | `share_cents >= 0` | proteção além da API |
+
+- O pagador e as pessoas da divisão pertencerem ao grupo, e a soma das partes ser igual ao
+  total, são garantidos pelo serviço, em uma só transação
+  ([ADR 0004](adr/0004-despesas-e-divisao.md)).
+- O cálculo da [divisão](api.md#divisão) é uma função sem banco nem HTTP em
+  `app/services/`.
+- A lista de despesas carrega as partes sem fazer uma consulta por despesa.
+- Nenhuma chave estrangeira tem `ON DELETE CASCADE`: não há exclusão.
+
 ## Contrato entre web e API
 
 [api.md](api.md) é a fonte da verdade. Rotas, payloads e erros são definidos ali antes
@@ -143,8 +201,8 @@ da implementação, para backend e frontend trabalharem em paralelo.
   escolha do algoritmo e da forma de autenticação terá ADR próprio.
 - Toda entrada é validada na API, mesmo que a tela já valide.
 - Quem acessa um recurso precisa ter permissão sobre ele, verificada na API. **Exceção
-  atual:** não há login, e grupos e participantes ficam abertos a quem alcançar a API. Uso
-  somente local, com dados fictícios ([ADR 0003](adr/0003-sem-login.md)).
+  atual:** não há login, e grupos, participantes e despesas ficam abertos a quem alcançar a
+  API. Uso somente local, com dados fictícios ([ADR 0003](adr/0003-sem-login.md)).
 - CORS liberado apenas para as origens configuradas, sem `*` fora do ambiente local.
 - Logs não registram senhas, tokens ou dados pessoais.
 - Segredos do CI ficam no GitHub Secrets.
@@ -170,6 +228,7 @@ registrada em um ADR.
 | [0001](adr/0001-dinheiro-em-centavos.md) | Dinheiro em centavos (inteiros) |
 | [0002](adr/0002-persistencia.md) | Persistência com SQLAlchemy 2, psycopg 3 e Alembic |
 | [0003](adr/0003-sem-login.md) | Grupos sem login, somente para uso local |
+| [0004](adr/0004-despesas-e-divisao.md) | Despesas com partes gravadas e divisão determinística |
 
 Para uma decisão nova, crie `docs/adr/NNNN-titulo-curto.md` com número sequencial e as
 seções Status, Contexto, Decisão e Consequências. Um ADR aceito não é reescrito: um novo
