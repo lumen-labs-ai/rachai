@@ -3,11 +3,20 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.errors import InternalErrorMiddleware, register_error_handlers
+from app.openapi import use_contract_openapi
+from app.routers import groups, participants
+
 # Origens do front em dev. Padrão: o web do docker-compose em localhost:5173.
 DEFAULT_CORS_ORIGINS = "http://localhost:5173"
 
-app = FastAPI(title="Rachaí API", version="0.1.0")
+# redirect_slashes=False: o contrato não tem barra no final, e essa URL responde 404.
+app = FastAPI(title="Rachaí API", version="0.1.0", redirect_slashes=False)
 
+register_error_handlers(app)
+
+# A ordem importa: o último adicionado fica por fora, então o 500 também passa pelo CORS.
+app.add_middleware(InternalErrorMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -15,9 +24,13 @@ app.add_middleware(
         for origin in os.getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
         if origin.strip()
     ],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+app.include_router(groups.router)
+app.include_router(participants.router)
+use_contract_openapi(app)
 
 
 @app.get("/health")

@@ -1,0 +1,157 @@
+"""Erros de domínio e conversão de qualquer erro para o formato de docs/api.md."""
+
+import logging
+import traceback
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.schemas.errors import ErrorDetail, ErrorResponse, FieldError
+
+logger = logging.getLogger("uvicorn.error")
+
+
+class DomainError(Exception):
+    status_code: int
+    code: str
+    message: str
+
+
+class GroupNotFoundError(DomainError):
+    status_code = 404
+    code = "group_not_found"
+    message = "Grupo não encontrado."
+
+
+class ParticipantNameTakenError(DomainError):
+    status_code = 409
+    code = "participant_name_taken"
+    message = "Já existe um participante com esse nome no grupo."
+
+
+VALIDATION_MESSAGE = "Dados inválidos."
+INTERNAL_MESSAGE = "Erro interno. Tente novamente."
+INVALID_JSON = FieldError(
+    field="body", code="invalid_json", message="O corpo não é um JSON válido."
+)
+
+
+def error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    fields: Sequence[FieldError] = (),
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
+    body = ErrorResponse(error=ErrorDetail(code=code, message=message, fields=list(fields)))
+    return JSONResponse(body.model_dump(), status_code=status_code, headers=headers)
+
+
+def _field_error(error: Mapping[str, Any]) -> FieldError:
+    """Traduz um erro do Pydantic ou do FastAPI para um erro de campo do contrato."""
+    location = error["loc"]
+    kind = error["type"]
+
+    if kind == "json_invalid":
+        return INVALID_JSON
+    if location[0] == "path":
+        return FieldError(
+            field=str(location[-1]),
+            code="invalid_format",
+            message="O identificador do grupo precisa ser um UUID.",
+        )
+    if len(location) == 1:  # o problema é o corpo inteiro
+        if kind == "missing" or error.get("input") is None:  # ausente ou `null`
+            return FieldError(field="body", code="required", message="Envie os dados em JSON.")
+        if kind == "string_unicode":  # nome de campo com surrogate solto
+            return FieldError(
+                field="body",
+                code="invalid_characters",
+                message="O corpo tem caracteres não permitidos.",
+            )
+        return FieldError(
+            field="body", code="invalid_type", message="O corpo precisa ser um objeto JSON."
+        )
+
+    field = str(location[1])
+    if kind == "extra_forbidden":
+        return FieldError(field=field, code="unknown_field", message="Campo não aceito.")
+    if kind == "missing":
+        return FieldError(field=field, code="required", message="Informe o nome.")
+    # Os demais são os erros de `app/schemas/names.py`, que já usam o código do contrato.
+    return FieldError(field=field, code=kind, message=error["msg"])
+
+
+async def _handle_domain_error(request: Request, error: DomainError) -> JSONResponse:
+    return error_response(error.status_code, error.code, error.message)
+
+
+async def _handle_validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+    fields: dict[str, FieldError] = {}
+    for item in error.errors():
+        field_error = _field_error(item)
+        fields.setdefault(field_error.field, field_error)  # no máximo um erro por campo
+    return error_response(400, "validation_error", VALIDATION_MESSAGE, list(fields.values()))
+
+
+async def _handle_http_error(request: Request, error: HTTPException) -> JSONResponse:
+    """Erros que o FastAPI e o Starlette geram sozinhos."""
+    if error.status_code == 404:
+        return error_response(404, "not_found", "Rota não encontrada.", headers=error.headers)
+    if error.status_code == 405:
+        return error_response(
+            405, "method_not_allowed", "Método não aceito nesta rota.", headers=error.headers
+        )
+    if error.status_code == 400:  # corpo que o FastAPI não conseguiu ler (ex.: UTF-8 inválido)
+        return error_response(400, "validation_error", VALIDATION_MESSAGE, [INVALID_JSON])
+    return error_response(500, "internal_error", INTERNAL_MESSAGE)
+
+
+class InternalErrorMiddleware:
+    """Responde `500` no formato do contrato quando algo inesperado falha.
+
+    É um middleware, e não um `exception_handler(Exception)`, para a resposta passar pelo CORS:
+    sem isso, o navegador não deixa a tela ler o erro.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = False
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception as error:
+            # Sem a mensagem da exceção: a do banco pode repetir dados digitados.
+            logger.error(
+                "Erro inesperado (%s) em %s %s\n%s",
+                type(error).__name__,
+                scope["method"],
+                scope["path"],
+                "".join(traceback.format_tb(error.__traceback__)),
+            )
+            if started:
+                raise
+            response = error_response(500, "internal_error", INTERNAL_MESSAGE)
+            await response(scope, receive, send)
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(DomainError, _handle_domain_error)
+    app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(HTTPException, _handle_http_error)

@@ -1,8 +1,8 @@
 # Arquitetura do Rachaí
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
-técnica e o desenho da primeira funcionalidade, grupos e participantes, que está definida
-mas ainda não implementada.
+técnica e o desenho da primeira funcionalidade, grupos e participantes, já implementada na
+API.
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -12,7 +12,7 @@ Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 flowchart LR
   B[Navegador] -->|arquivos da aplicação| W[web<br/>Vite + React<br/>:5173]
   B -->|HTTP + JSON| A[api<br/>FastAPI<br/>:8000]
-  A -.->|SQLAlchemy, previsto| D[(db<br/>PostgreSQL 16)]
+  A -->|SQLAlchemy| D[(db<br/>PostgreSQL 16)]
 ```
 
 Um monorepo, duas aplicações e um banco. No ambiente local, o Docker Compose sobe os
@@ -34,8 +34,8 @@ docker-compose.yml     Ambiente local
 
 ## API (`apps/api`)
 
-Python 3.12, FastAPI, Pydantic e pytest. Previstos, ainda não instalados: SQLAlchemy 2,
-psycopg 3 e Alembic ([ADR 0002](adr/0002-persistencia.md)).
+Python 3.12, FastAPI, Pydantic, SQLAlchemy 2, psycopg 3, Alembic e pytest
+([ADR 0002](adr/0002-persistencia.md)).
 
 Organização por camadas, criadas quando houver o que colocar nelas:
 
@@ -74,7 +74,7 @@ servidor).
 
 ### Modelo de dados
 
-Previsto para a primeira migração.
+Criado pela migração `0001`.
 
 ```mermaid
 erDiagram
