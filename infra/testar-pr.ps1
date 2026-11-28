@@ -43,6 +43,8 @@ $Repo        = 'lumen-labs-ai/rachai'
 $RepoUrl     = "https://github.com/$Repo.git"
 $Project     = 'rachai-testar-pr'
 $Compose     = Join-Path $Dir 'docker-compose.yml'
+# Marcador que o script cria dentro de .git ao clonar. Sem ele, a pasta não é dele.
+$Marcador    = Join-Path $Dir '.git\rachai-testar-pr'
 $Portas      = @(5173, 8000, 5432)   # web, api, db
 $MergeNome   = 'rachai-testar-pr'
 $MergeEmail  = 'testar-pr@localhost'
@@ -166,8 +168,20 @@ function Show-Logs {
 
 # ---------- pasta de teste ----------
 
+# Roda antes de qualquer comando git ou docker compose. Se a pasta existe, não está vazia e
+# não tem o marcador, para aqui: o script nunca mexe em pasta que não criou.
+function Assert-PastaDeTeste {
+    if (-not (Test-Path $Dir)) { return }
+    $vazia = (@(Get-ChildItem -Force $Dir).Count -eq 0)
+    if ($vazia -or (Test-Path $Marcador)) { return }
+    Stop-Teste ("A pasta $Dir existe e não foi criada por este script (falta o marcador .git\rachai-testar-pr). " +
+        "Por segurança, nada foi feito nela. Se for a pasta de teste antiga, apague-a à mão uma vez " +
+        "(Remove-Item -Recurse -Force '$Dir') e rode de novo. Se for outra pasta, como o seu clone de " +
+        "desenvolvimento, escolha outra com -Dir.")
+}
+
 function Initialize-Clone {
-    if (Test-Path (Join-Path $Dir '.git')) {
+    if (Test-Path $Marcador) {
         $origem = [string](Invoke-Checado 'git' @('-C', $Dir, 'remote', 'get-url', 'origin') 'Não consegui ler o remoto da pasta de teste.' | Select-Object -First 1)
         if ($origem.Trim() -ne $RepoUrl) {
             Stop-Teste "A pasta $Dir é um repositório com outro remoto ($origem). Escolha outra pasta com -Dir."
@@ -180,11 +194,9 @@ function Initialize-Clone {
         Invoke-AoVivo 'git' @('-C', $Dir, 'fetch', 'origin', '--prune') 'git fetch falhou (sem internet?).'
     }
     else {
-        if ((Test-Path $Dir) -and @(Get-ChildItem -Force $Dir).Count -gt 0) {
-            Stop-Teste "A pasta $Dir existe e não está vazia. Escolha outra com -Dir."
-        }
         Write-Step "Clonando o repositório em $Dir"
         Invoke-AoVivo 'git' @('clone', $RepoUrl, $Dir) 'git clone falhou (sem internet?).'
+        Set-Content -Path $Marcador -Value 'Criado por infra/testar-pr.ps1. Só este script usa esta pasta.' -Encoding ASCII
     }
 }
 
@@ -231,6 +243,8 @@ function Start-Teste {
         if ($n -le 0) { Stop-Teste "Número de PR inválido: $n." }
     }
 
+    Assert-PastaDeTeste
+
     # Confere todos os PRs antes de baixar ou subir qualquer coisa.
     $infos = @()
     foreach ($n in $numeros) {
@@ -271,7 +285,7 @@ function Start-Teste {
     }
 
     Write-Step 'Subindo o Rachaí (a primeira vez pode demorar alguns minutos)'
-    Invoke-AoVivo 'docker' @('compose', '-p', $Project, '-f', $Compose, '--project-directory', $Dir, 'up', '--build', '-d') 'docker compose up falhou. Veja a mensagem acima.'
+    Invoke-AoVivo 'docker' @('compose', '-p', $Project, '-f', $Compose, '--project-directory', $Dir, 'up', '--build', '-d') 'docker compose up falhou. Parte da stack pode ter subido: veja a mensagem acima e use -Desligar para derrubar tudo.'
 
     Write-Step 'Esperando a API e o web responderem'
     if (-not (Wait-Url 'http://localhost:8000/health' 180)) {
@@ -298,6 +312,7 @@ function Start-Teste {
 }
 
 function Stop-Stack {
+    Assert-PastaDeTeste
     Test-Docker
 
     $comando = @('compose', '-p', $Project)

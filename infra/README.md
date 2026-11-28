@@ -45,6 +45,11 @@ powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -Desligar -Apagar
 
 - Pasta própria: `%LOCALAPPDATA%\rachai-testar-pr`. Use `-Dir <caminho>` para outra pasta.
   Ele não usa o seu clone de desenvolvimento nem os seus dados.
+- Marcador: ao clonar, o script cria `.git\rachai-testar-pr`. Só usa uma pasta que tenha
+  esse marcador (também para `-Desligar`). Pasta existente, não vazia e sem marcador é
+  recusada antes de qualquer comando git ou docker: o script não mexe nela.
+- Pasta de teste criada antes desse marcador existir: apague-a à mão uma vez
+  (`Remove-Item -Recurse -Force "$env:LOCALAPPDATA\rachai-testar-pr"`) e rode de novo.
 - Projeto Compose próprio: `rachai-testar-pr`. Não mexe em outras stacks.
 - Os PRs são juntados à `main` com `git merge --no-ff`, só na pasta de teste.
 
@@ -58,7 +63,11 @@ powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -Desligar -Apagar
 - **PR de fork**: recusado por padrão. O script executa o código do PR neste computador,
   então só roda PRs da própria branch do repositório. Para rodar mesmo assim, use
   `-PermitirFork`, sabendo disso.
-- **Pasta com alterações não commitadas** ou com outro remoto: não mexe nela.
+- **Pasta sem o marcador** (por exemplo, o seu clone de desenvolvimento apontado com
+  `-Dir`): recusada antes de qualquer comando git, inclusive com `-Desligar`.
+- **Pasta de teste com alterações não commitadas** ou com outro remoto: não mexe nela.
+- **Falha no `docker compose up`**: o script para e avisa que parte da stack pode ter
+  subido. Use `-Desligar` para derrubar tudo.
 
 Se algum passo falhar, o script para na hora. Não roda os comandos seguintes.
 
