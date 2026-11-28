@@ -41,6 +41,19 @@ Os valores padrão já funcionam em desenvolvimento. Para mudar algum, copie
 
 Para parar, use `Ctrl+C` e depois `docker compose down`.
 
+### Web com dados simulados
+
+Para ver as telas sem a API, com Node 22.22 ou mais novo:
+
+```bash
+cd apps/web
+npm ci
+npm run dev:mock
+```
+
+Abra <http://localhost:5173>. Os dados são simulados conforme o contrato e ficam
+salvos só no navegador. A tela mostra um aviso enquanto esse modo está ligado.
+
 ## Testes e lint
 
 ```bash
