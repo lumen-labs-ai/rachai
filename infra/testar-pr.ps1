@@ -18,6 +18,12 @@
 
 .EXAMPLE
     .\infra\testar-pr.ps1 -Desligar -ApagarVolumes
+
+.EXAMPLE
+    .\infra\testar-pr.ps1 -PR 12 -ModoCelular
+
+.EXAMPLE
+    .\infra\testar-pr.ps1 -PR 12 -ModoCelular -IpRede 192.168.0.10
 #>
 [CmdletBinding(DefaultParameterSetName = 'Subir')]
 param(
@@ -33,6 +39,14 @@ param(
     [Parameter(ParameterSetName = 'Subir')]
     [switch]$PermitirFork,
 
+    # Publica web e API na rede local para abrir pelo celular. Sem login: só em rede de confiança.
+    [Parameter(ParameterSetName = 'Subir')]
+    [switch]$ModoCelular,
+
+    # IP deste computador na rede (só com -ModoCelular). Se omitido, o script tenta detectar.
+    [Parameter(ParameterSetName = 'Subir')]
+    [string]$IpRede,
+
     [string]$Dir = (Join-Path $env:LOCALAPPDATA 'rachai-testar-pr')
 )
 
@@ -43,6 +57,7 @@ $Repo        = 'lumen-labs-ai/rachai'
 $RepoUrl     = "https://github.com/$Repo.git"
 $Project     = 'rachai-testar-pr'
 $Compose     = Join-Path $Dir 'docker-compose.yml'
+$Override    = Join-Path $Dir 'docker-compose.celular.yml'
 # Marcador que o script cria dentro de .git ao clonar. Sem ele, a pasta não é dele.
 $Marcador    = Join-Path $Dir '.git\rachai-testar-pr'
 $Portas      = @(5173, 8000, 5432)   # web, api, db
@@ -127,7 +142,7 @@ function Test-Docker {
 function Test-PortaLivre([int]$Porta) {
     $listener = $null
     try {
-        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $Porta)
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Porta)
         $listener.Start()
         return $true
     }
@@ -159,8 +174,38 @@ function Wait-Url([string]$Url, [int]$SegundosLimite) {
     return $false
 }
 
+# Argumentos do docker compose para subir. No modo celular inclui o override (que exige RACHAI_IP_REDE).
+function Get-ArgsCompose([bool]$Celular) {
+    $lista = @('compose', '-p', $Project, '-f', $Compose)
+    if ($Celular) { $lista += @('-f', $Override) }
+    $lista += @('--project-directory', $Dir)
+    return $lista
+}
+
+# IP deste computador na rede de casa. Ignora adaptadores virtuais (vEthernet, WSL) e o Tailscale.
+function Get-IpRede {
+    if ($IpRede) {
+        if ($IpRede -notmatch '^\d{1,3}(\.\d{1,3}){3}$') {
+            Stop-Teste "-IpRede inválido: $IpRede. Use um IPv4, por exemplo 192.168.0.10."
+        }
+        return $IpRede
+    }
+    $candidatos = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.InterfaceAlias -notmatch 'vEthernet|Loopback|Tailscale' -and $_.IPAddress -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' })
+    if ($candidatos.Count -eq 1) {
+        Write-Host "IP da rede detectado: $($candidatos[0].IPAddress) ($($candidatos[0].InterfaceAlias))." -ForegroundColor Cyan
+        return $candidatos[0].IPAddress
+    }
+    if ($candidatos.Count -eq 0) {
+        Stop-Teste 'Não achei o IP deste computador na rede de casa. Veja o endereço com ipconfig e rode de novo com -IpRede <ip>, por exemplo -IpRede 192.168.0.10.'
+    }
+    $lista = ($candidatos | ForEach-Object { "  - $($_.IPAddress) ($($_.InterfaceAlias))" }) -join "`n"
+    Stop-Teste "Achei mais de um IP de rede:`n$lista`nEscolha um com -IpRede <ip>."
+}
+
 function Show-Logs {
-    $logs = Invoke-Capturando 'docker' @('compose', '-p', $Project, '-f', $Compose, '--project-directory', $Dir, 'logs', '--tail', '40')
+    $argsLogs = (Get-ArgsCompose $ModoCelular) + @('logs', '--tail', '40')
+    $logs = Invoke-Capturando 'docker' $argsLogs
     Write-Host ''
     Write-Host 'Últimas linhas dos logs:' -ForegroundColor Yellow
     $logs.Saida | ForEach-Object { Write-Host $_ }
@@ -243,6 +288,15 @@ function Start-Teste {
         if ($n -le 0) { Stop-Teste "Número de PR inválido: $n." }
     }
 
+    if ($IpRede -and -not $ModoCelular) {
+        Stop-Teste '-IpRede só vale junto com -ModoCelular.'
+    }
+    $ip = $null
+    if ($ModoCelular) {
+        $ip = Get-IpRede
+        $env:RACHAI_IP_REDE = $ip
+    }
+
     Assert-PastaDeTeste
 
     # Confere todos os PRs antes de baixar ou subir qualquer coisa.
@@ -285,7 +339,8 @@ function Start-Teste {
     }
 
     Write-Step 'Subindo o Rachaí (a primeira vez pode demorar alguns minutos)'
-    Invoke-AoVivo 'docker' @('compose', '-p', $Project, '-f', $Compose, '--project-directory', $Dir, 'up', '--build', '-d') 'docker compose up falhou. Parte da stack pode ter subido: veja a mensagem acima e use -Desligar para derrubar tudo.'
+    $argsUp = (Get-ArgsCompose $ModoCelular) + @('up', '--build', '-d')
+    Invoke-AoVivo 'docker' $argsUp 'docker compose up falhou. Parte da stack pode ter subido: veja a mensagem acima e use -Desligar para derrubar tudo.'
 
     Write-Step 'Esperando a API e o web responderem'
     if (-not (Wait-Url 'http://localhost:8000/health' 180)) {
@@ -297,11 +352,28 @@ function Start-Teste {
         Stop-Teste "O web não respondeu em http://localhost:5173 em 2 minutos. A stack ficou no ar para você ver; para desligar: .\infra\testar-pr.ps1 -Desligar"
     }
 
+    if ($ModoCelular) {
+        if (-not (Wait-Url "http://$($ip):8000/health" 30)) {
+            Write-Host "Aviso: a API não respondeu em http://$($ip):8000 vista deste computador. Confira o IP e o firewall (veja infra/README.md)." -ForegroundColor Yellow
+        }
+    }
+
     Write-Host ''
     Write-Host 'Pronto. Abra no navegador:' -ForegroundColor Green
     Write-Host '  Web:          http://localhost:5173'
     Write-Host '  API /health:  http://localhost:8000/health'
     Write-Host '  API docs:     http://localhost:8000/docs'
+    if ($ModoCelular) {
+        Write-Host ''
+        Write-Host 'MODO CELULAR LIGADO: web e API estão publicados na rede local.' -ForegroundColor Yellow
+        Write-Host "  No celular (mesma rede Wi-Fi): http://$($ip):5173"
+        Write-Host '  Quem estiver nessa rede acessa, sem login. Use só em rede de confiança, com dados fictícios.'
+        Write-Host '  Se o celular não abrir, o firewall do Windows pode estar bloqueando: veja infra/README.md.'
+    }
+    else {
+        Write-Host ''
+        Write-Host 'Modo local: só este computador acessa (para o celular, use -ModoCelular).'
+    }
     Write-Host ''
     Write-Host 'PRs juntados à main:'
     foreach ($info in $infos) {
@@ -315,6 +387,7 @@ function Stop-Stack {
     Assert-PastaDeTeste
     Test-Docker
 
+    # Sem o override: o down só precisa do arquivo base para achar os containers do projeto.
     $comando = @('compose', '-p', $Project)
     if (Test-Path $Compose) {
         $comando += @('-f', $Compose, '--project-directory', $Dir)

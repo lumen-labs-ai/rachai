@@ -1,0 +1,21 @@
+# MODO CELULAR: publica web e API na rede local, para abrir pelo celular.
+# Sem login. Use só em rede de confiança e com dados fictícios.
+#
+# Uso (PowerShell, na raiz do repositório):
+#   $env:RACHAI_IP_REDE = "192.168.0.10"   # IP deste computador na rede
+#   docker compose -f docker-compose.yml -f docker-compose.celular.yml up --build
+#
+# O PostgreSQL continua só no loopback (definido em docker-compose.yml).
+services:
+  api:
+    ports: !override
+      - "0.0.0.0:8000:8000"
+    environment:
+      CORS_ORIGINS: http://localhost:5173,http://${RACHAI_IP_REDE:?defina RACHAI_IP_REDE com o IP deste computador na rede}:5173
+
+  web:
+    ports: !override
+      - "0.0.0.0:5173:5173"
+    environment:
+      RACHAI_IP_REDE: ${RACHAI_IP_REDE:?defina RACHAI_IP_REDE com o IP deste computador na rede}
+      VITE_API_URL: http://${RACHAI_IP_REDE:?defina RACHAI_IP_REDE com o IP deste computador na rede}:8000
