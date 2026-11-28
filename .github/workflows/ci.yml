@@ -1,16 +1,21 @@
-# CI do Rachaí: roda em todo PR para a main. Sem segredos: nada aqui precisa de token.
+# CI do Rachaí: roda em todo PR para a main e em cada push na main.
+# Sem segredos: nada aqui precisa de token.
 name: CI
 
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+# PR: cancela a execução anterior do mesmo PR. Push na main: nunca cancela, para
+# que todo commit da main tenha o seu resultado.
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   api:
