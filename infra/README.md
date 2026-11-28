@@ -105,6 +105,9 @@ powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -PR 12
 powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -PR 12,15
 ```
 
+Vários PRs se separam por vírgula (`-PR 12,15`) ou por espaço (`-PR 12 15`). Número inválido
+(texto, zero ou negativo) é recusado antes de qualquer coisa ser feita.
+
 Sem `-ModoCelular`, as portas ficam só no loopback. Com `-ModoCelular`, veja a seção acima.
 
 A primeira vez pode demorar alguns minutos, por causa do build das imagens.
@@ -133,7 +136,9 @@ powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -Desligar -Apagar
   recusada antes de qualquer comando git ou docker: o script não mexe nela.
 - Pasta de teste criada antes desse marcador existir: apague-a à mão uma vez
   (`Remove-Item -Recurse -Force "$env:LOCALAPPDATA\rachai-testar-pr"`) e rode de novo.
-- Projeto Compose próprio: `rachai-testar-pr`. Não mexe em outras stacks.
+- Projeto Compose próprio: `rachai-testar-pr` na pasta padrão. Com outra pasta (`-Dir`), o
+  projeto ganha um sufixo da pasta (`rachai-testar-pr-<sufixo>`), então `-Desligar -Dir ...`
+  nunca para a stack de outra pasta. Não mexe em outras stacks.
 - Os PRs são juntados à `main` com `git merge --no-ff`, só na pasta de teste.
 
 ### O que ele recusa (e por quê)

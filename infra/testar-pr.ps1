@@ -27,8 +27,10 @@
 #>
 [CmdletBinding(DefaultParameterSetName = 'Subir')]
 param(
+    # Aceita -PR 11,10 ou -PR 11 10. Texto é lido aqui (não como int[]), porque com
+    # "powershell -File" a lista "11,10" chega como um único texto.
     [Parameter(ParameterSetName = 'Subir', Mandatory = $true)]
-    [int[]]$PR,
+    [string[]]$PR,
 
     [Parameter(ParameterSetName = 'Desligar', Mandatory = $true)]
     [switch]$Desligar,
@@ -55,7 +57,19 @@ $ErrorActionPreference = 'Stop'
 
 $Repo        = 'lumen-labs-ai/rachai'
 $RepoUrl     = "https://github.com/$Repo.git"
-$Project     = 'rachai-testar-pr'
+
+# Projeto Compose: o padrão usa a pasta padrão (rachai-testar-pr). Com outra pasta (-Dir),
+# o nome ganha um sufixo da pasta, para nunca parar a stack de outra pasta.
+$DirPadrao   = Join-Path $env:LOCALAPPDATA 'rachai-testar-pr'
+$dirCompleto = [IO.Path]::GetFullPath($Dir).TrimEnd('\')
+if ($dirCompleto -ieq [IO.Path]::GetFullPath($DirPadrao).TrimEnd('\')) {
+    $Project = 'rachai-testar-pr'
+}
+else {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $sufixo = (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($dirCompleto.ToLowerInvariant())) | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 8)
+    $Project = "rachai-testar-pr-$sufixo"
+}
 $Compose     = Join-Path $Dir 'docker-compose.yml'
 $Override    = Join-Path $Dir 'docker-compose.celular.yml'
 # Marcador que o script cria dentro de .git ao clonar. Sem ele, a pasta não é dele.
@@ -283,9 +297,20 @@ function Start-Teste {
     Test-Git
     Test-Docker
 
-    $numeros = @($PR | Select-Object -Unique)
-    foreach ($n in $numeros) {
-        if ($n -le 0) { Stop-Teste "Número de PR inválido: $n." }
+    # Separa por vírgula ou espaço e recusa qualquer coisa que não seja número positivo.
+    $numeros = @()
+    foreach ($bruto in $PR) {
+        foreach ($parte in ($bruto -split '[,\s]+')) {
+            if ($parte -eq '') { continue }
+            if ($parte -notmatch '^\d+$' -or [int64]$parte -le 0 -or [int64]$parte -gt 2147483647) {
+                Stop-Teste "Número de PR inválido: '$parte'. Use números separados por vírgula, por exemplo -PR 11,10."
+            }
+            $numeros += [int]$parte
+        }
+    }
+    $numeros = @($numeros | Select-Object -Unique)
+    if ($numeros.Count -eq 0) {
+        Stop-Teste 'Informe pelo menos um número de PR, por exemplo -PR 11,10.'
     }
 
     if ($IpRede -and -not $ModoCelular) {
