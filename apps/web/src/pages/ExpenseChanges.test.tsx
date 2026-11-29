@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Expense } from '../api/types'
+import { API_URL } from '../config'
 import { apiError, renderApp, stubApi } from '../test/utils'
 
 const card = (description: string) =>
@@ -40,7 +41,7 @@ async function openExpense(intercept?: Parameters<typeof stubApi>[0]) {
     paid_by_id: ids.Bruno,
     split_between_ids: [ids.Ana, ids.Bruno],
   })
-  const url = `http://localhost:8000${path}/${expense.id}`
+  const url = `${API_URL}${path}/${expense.id}`
 
   /** Outra pessoa mexe na despesa direto na API. */
   const otherEdits = (changes: object = {}, version = 1) =>
@@ -56,7 +57,7 @@ async function openExpense(intercept?: Parameters<typeof stubApi>[0]) {
     })
   const otherDeletes = () => api.api(`${url}?version=1`, { method: 'DELETE' })
   const stored = async () =>
-    ((await (await api.api(`http://localhost:8000${path}`)).json()) as { items: Expense[] }).items
+    ((await (await api.api(`${API_URL}${path}`)).json()) as { items: Expense[] }).items
 
   const view = renderApp(`/grupos/${group.id}/despesas`)
   await editButton('Mercado')
