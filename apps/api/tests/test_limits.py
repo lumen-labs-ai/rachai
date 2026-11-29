@@ -264,6 +264,13 @@ def post_name(client: TestClient, group_id: str, route: str, text: object):
 
 
 ROUTES = ["group", "participant", "expense", "edit"]
+# A mensagem de `too_long` de cada rota, com o limite do campo.
+TOO_LONG_MESSAGES = {
+    "group": "O nome pode ter no máximo 80 caracteres.",
+    "participant": "O nome pode ter no máximo 50 caracteres.",
+    "expense": "A descrição pode ter no máximo 100 caracteres.",
+    "edit": "A descrição pode ter no máximo 100 caracteres.",
+}
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -293,7 +300,19 @@ def test_refuses_1001_raw_characters(
 
     assert_field_errors(response, {field: "too_long"})
     message = response.json()["error"]["fields"][0]["message"]
-    assert message.endswith("pode ter no máximo 1000 caracteres, contando os espaços.")
+    assert message == TOO_LONG_MESSAGES[route]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("size", [101, 1000, 1001])
+def test_too_long_message_is_the_same_below_and_above_the_raw_limit(
+    client: TestClient, group_id: str, route: str, size: int
+) -> None:
+    # Quem cola um texto longo e encurta continua vendo o mesmo número.
+    response, field = post_name(client, group_id, route, "a" * size)
+
+    assert_field_errors(response, {field: "too_long"})
+    assert response.json()["error"]["fields"][0]["message"] == TOO_LONG_MESSAGES[route]
 
 
 def test_raw_limit_is_checked_before_normalizing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,7 +322,7 @@ def test_raw_limit_is_checked_before_normalizing(monkeypatch: pytest.MonkeyPatch
     # Troca só o que o módulo dos nomes enxerga: o pytest também usa o `unicodedata`.
     monkeypatch.setattr(names, "unicodedata", SimpleNamespace(normalize=fail))
 
-    with pytest.raises(PydanticCustomError, match="1000 caracteres"):
+    with pytest.raises(PydanticCustomError, match="no máximo 80 caracteres"):
         names.normalize_name("a" * 1001, 80)
     with pytest.raises(AssertionError, match="não deveria normalizar"):
         names.normalize_name("a" * 1000, 80)
