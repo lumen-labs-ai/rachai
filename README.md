@@ -4,8 +4,7 @@ Sistema para dividir contas entre amigos.
 
 > **Estado atual:** a API cria e lista grupos, participantes e despesas divididas em
 > partes iguais, edita e exclui despesas e calcula os saldos. Não há login: use somente
-> neste computador ou em rede de confiança, com
-> dados fictícios
+> neste computador ou em rede de confiança, com dados fictícios
 > ([ADR 0003](docs/adr/0003-sem-login.md)).
 
 ## Stack
