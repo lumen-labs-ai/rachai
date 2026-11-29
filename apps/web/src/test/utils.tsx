@@ -41,9 +41,11 @@ export function stubApi(intercept?: Handler, storage = memoryStorage()) {
   }
   const seed = <T = { id: string },>(path: string, name: string) => post<T>(path, { name })
 
-  const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
+  const sentBy = (method: string) =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === method)
+  const posts = () => sentBy('POST')
 
-  return { api, fetchMock, post, seed, posts, storage }
+  return { api, fetchMock, post, seed, posts, sentBy, storage }
 }
 
 export function apiError(status: number, code: string, message: string, fields: object[] = []) {

@@ -12,6 +12,11 @@ export function formatCents(cents: number): string {
   return currency.format(cents / 100)
 }
 
+/** Centavos como no campo de valor: `1.234,56`, sem o `R$`. */
+export function formatAmountInput(cents: number): string {
+  return formatCents(cents).replace(/^R\$\s*/, '')
+}
+
 export type ParsedAmount = { cents: number } | { error: string }
 
 // Só escolhe a mensagem de um texto que a expressão já recusou.

@@ -12,13 +12,15 @@ function GroupDetails({ groupId }: { groupId: string }) {
   // As duas seções usam os participantes, e é por eles que se sabe se o grupo existe.
   const participants = useParticipants(groupId)
   const onExpenses = useMatch('/grupos/:groupId/despesas') !== null
+  const onBalances = useMatch('/grupos/:groupId/saldos') !== null
+  const section = onExpenses ? 'Despesas' : onBalances ? 'Saldos' : null
 
   const notFound = isGroupNotFound(participants.error)
   const name = groups.data?.find((group) => group.id === groupId)?.name
   const title = notFound
     ? 'Grupo não encontrado'
     : (name ?? (groups.isFetching ? 'Carregando grupo…' : 'Grupo'))
-  useDocumentTitle(onExpenses && !notFound ? `Despesas · ${title}` : title)
+  useDocumentTitle(section && !notFound ? `${section} · ${title}` : title)
 
   if (notFound) {
     return (
@@ -37,12 +39,15 @@ function GroupDetails({ groupId }: { groupId: string }) {
         <h1 className="text-2xl font-bold wrap-anywhere">{title}</h1>
       </div>
 
-      <nav aria-label="Seções do grupo" className="grid grid-cols-2 gap-2">
+      <nav aria-label="Seções do grupo" className="flex flex-wrap gap-2">
         <NavLink to="." end className={styles.tab}>
           Participantes
         </NavLink>
         <NavLink to="despesas" className={styles.tab}>
           Despesas
+        </NavLink>
+        <NavLink to="saldos" className={styles.tab}>
+          Saldos
         </NavLink>
       </nav>
 

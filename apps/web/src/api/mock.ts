@@ -7,7 +7,9 @@ import {
   GROUP_NAME_MAX,
   normalizeName,
   PARTICIPANT_NAME_MAX,
+  RAW_TEXT_MAX,
 } from '../lib/names'
+import { computeBalances } from './mockBalances'
 import type { Expense, FieldError, Group, Participant, Share } from './types'
 
 export const MOCK_STORAGE_KEY = 'rachai-mock-v1'
@@ -22,12 +24,16 @@ interface Database {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SPLIT_MAX = 500
+const BODY_MAX_BYTES = 65_536
+const VERSION_MAX = 2_147_483_647
 
 function load(storage: MockStorage): Database {
   const saved = storage.getItem(MOCK_STORAGE_KEY)
   const data = saved ? (JSON.parse(saved) as Partial<Database>) : {}
-  // Dados salvos antes das despesas não têm a lista delas.
-  return { groups: [], participants: [], expenses: [], ...data }
+  // Dados salvos antes das despesas não têm a lista delas, nem a versão.
+  const db = { groups: [], participants: [], expenses: [], ...data }
+  db.expenses = db.expenses.map((expense: Expense) => ({ ...expense, version: expense.version ?? 1 }))
+  return db
 }
 
 // `crypto.randomUUID` não existe em página aberta por http em um endereço de rede, como no
@@ -96,6 +102,10 @@ function checkText(
   if (value === undefined || value === null) return problem(field, 'required', 'Campo obrigatório.')
   if (typeof value !== 'string') return problem(field, 'invalid_type', 'Precisa ser texto.')
 
+  if ([...value].length > RAW_TEXT_MAX) {
+    return problem(field, 'too_long', `${subject} pode ter no máximo 1.000 caracteres.`)
+  }
+
   const normalized = normalizeName(value)
   if (!normalized) return problem(field, 'required', 'Campo obrigatório.')
   if ([...normalized].length > max) {
@@ -156,6 +166,79 @@ function checkSplit(value: unknown): string[] | undefined | FieldError {
   return ids
 }
 
+function checkVersion(value: unknown): number | FieldError {
+  const field = 'version'
+  if (value === undefined || value === null) return problem(field, 'required', 'Informe a versão.')
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    return problem(field, 'invalid_type', 'A versão precisa ser um número inteiro.')
+  }
+  if (value < 1 || value > VERSION_MAX) {
+    return problem(field, 'out_of_range', 'Versão fora dos limites.')
+  }
+  return value
+}
+
+/** `version` da consulta do `DELETE`. */
+function readVersionQuery(params: URLSearchParams): number | FieldError {
+  const text = params.get('version')
+  if (text === null) return checkVersion(undefined)
+  return checkVersion(/^-?[0-9]+$/.test(text) ? Number(text) : text)
+}
+
+/** Corpo de uma despesa, na criação (`POST`) ou na edição (`PUT`). */
+function readExpense(body: unknown, editing: boolean) {
+  const data = readObject(body)
+  if (data instanceof Response) return data
+
+  const description = checkText(data.description, 'description', DESCRIPTION_MAX, 'A descrição')
+  const amount = checkAmount(data.amount_cents)
+  const payer = checkId(data.paid_by_id, 'paid_by_id')
+  const split = checkSplit(data.split_between_ids)
+  const version = editing ? checkVersion(data.version) : 1
+  const unknown = unknownFields(data, [
+    'description',
+    'amount_cents',
+    'paid_by_id',
+    'split_between_ids',
+    ...(editing ? ['version'] : []),
+  ])
+
+  if (
+    unknown.length > 0 ||
+    typeof description !== 'string' ||
+    typeof amount !== 'number' ||
+    typeof payer !== 'string' ||
+    typeof version !== 'number' ||
+    (split !== undefined && !Array.isArray(split))
+  ) {
+    const found = [
+      typeof description === 'string' ? null : description,
+      typeof amount === 'number' ? null : amount,
+      typeof payer === 'string' ? null : payer,
+      split === undefined || Array.isArray(split) ? null : split,
+      typeof version === 'number' ? null : version,
+    ]
+    return invalidFields([...found.filter((item) => item !== null), ...unknown])
+  }
+  return { description, amount, payer, split, version }
+}
+
+/** Quem pagou e quem divide precisam ser do grupo. */
+function outsiders(memberIds: string[], payer: string, split: string[] | undefined) {
+  const found: FieldError[] = []
+  if (!memberIds.includes(payer)) {
+    found.push(
+      problem('paid_by_id', 'not_in_group', 'Quem pagou precisa ser participante do grupo.'),
+    )
+  }
+  if (split?.some((id) => !memberIds.includes(id))) {
+    found.push(
+      problem('split_between_ids', 'not_in_group', 'Escolha somente participantes do grupo.'),
+    )
+  }
+  return found
+}
+
 type Created = { created_at: string; id: string }
 
 const oldestFirst = (a: Created, b: Created) =>
@@ -186,11 +269,19 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs))
 
     const method = init.method ?? 'GET'
-    const { pathname } = new URL(url)
+    const { pathname, searchParams } = new URL(url)
     const db = load(storage)
     const save = () => storage.setItem(MOCK_STORAGE_KEY, JSON.stringify(db))
     const methodNotAllowed = () => failure(405, 'method_not_allowed', 'Método não aceito.')
     const groupNotFound = () => failure(404, 'group_not_found', 'Grupo não encontrado.')
+
+    // O tamanho do corpo é conferido antes de tudo.
+    if (
+      typeof init.body === 'string' &&
+      new TextEncoder().encode(init.body).length > BODY_MAX_BYTES
+    ) {
+      return failure(413, 'payload_too_large', 'A requisição é grande demais.')
+    }
 
     if (pathname === '/health') return json(200, { status: 'ok' })
 
@@ -206,19 +297,97 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
       return json(201, group)
     }
 
-    const match = /^\/groups\/([^/]+)\/(participants|expenses)$/.exec(pathname)
-    if (!match) return failure(404, 'not_found', 'Rota não encontrada.')
-    if (method !== 'GET' && method !== 'POST') return methodNotAllowed()
+    const match = /^\/groups\/([^/]+)\/(participants|expenses|balances)(?:\/([^/]+))?$/.exec(
+      pathname,
+    )
+    const [, rawGroupId, resource, rawExpenseId] = match ?? []
+    if (!match || (rawExpenseId && resource !== 'expenses')) {
+      return failure(404, 'not_found', 'Rota não encontrada.')
+    }
+    const accepted = rawExpenseId
+      ? ['PUT', 'DELETE']
+      : resource === 'balances'
+        ? ['GET']
+        : ['GET', 'POST']
+    if (!accepted.includes(method)) return methodNotAllowed()
 
     // Ordem do contrato: formato (400), existência (404), pertencimento (400), conflito (409).
-    if (!UUID.test(match[1])) {
+    if (!UUID.test(rawGroupId)) {
       return invalid('group_id', 'invalid_format', 'Identificador de grupo inválido.')
     }
-    const groupId = match[1].toLowerCase()
+    const groupId = rawGroupId.toLowerCase()
     const exists = db.groups.some((group) => group.id === groupId)
     const members = db.participants.filter((item) => item.group_id === groupId).sort(oldestFirst)
 
-    if (match[2] === 'participants') {
+    const groupExpenses = () => db.expenses.filter((item) => item.group_id === groupId)
+
+    if (resource === 'balances') {
+      if (!exists) return groupNotFound()
+      const memberIds = members.map((member) => member.id)
+      return json(200, computeBalances(memberIds, groupExpenses()))
+    }
+
+    if (rawExpenseId) {
+      if (!UUID.test(rawExpenseId)) {
+        return invalid('expense_id', 'invalid_format', 'Identificador de despesa inválido.')
+      }
+      const expenseId = rawExpenseId.toLowerCase()
+
+      let changes: Exclude<ReturnType<typeof readExpense>, Response> | null = null
+      let version: number
+      if (method === 'PUT') {
+        const read = readExpense(init.body, true)
+        if (read instanceof Response) return read
+        changes = read
+        version = read.version
+      } else {
+        const read = readVersionQuery(searchParams)
+        if (typeof read !== 'number') return invalidFields([read])
+        version = read
+      }
+
+      if (!exists) return groupNotFound()
+      const current = groupExpenses().find((item) => item.id === expenseId)
+      if (!current) return failure(404, 'expense_not_found', 'Despesa não encontrada.')
+
+      const memberIds = members.map((member) => member.id)
+      if (changes) {
+        const found = outsiders(memberIds, changes.payer, changes.split)
+        if (found.length > 0) return invalidFields(found)
+      }
+      if (version !== current.version) {
+        return failure(
+          409,
+          'expense_changed',
+          'A despesa foi alterada. Recarregue e tente de novo.',
+        )
+      }
+
+      const index = db.expenses.indexOf(current)
+      if (!changes) {
+        db.expenses.splice(index, 1)
+        save()
+        return new Response(null, { status: 204 })
+      }
+      // Sem lista nova, continuam as pessoas que já dividem.
+      const split = changes.split ?? current.shares.map((share) => share.participant_id)
+      const updated: Expense = {
+        ...current,
+        description: changes.description,
+        amount_cents: changes.amount,
+        paid_by_id: changes.payer,
+        shares: splitShares(
+          changes.amount,
+          memberIds.filter((id) => split.includes(id)),
+        ),
+        version: current.version + 1,
+      }
+      db.expenses[index] = updated
+      save()
+      return json(200, updated)
+    }
+
+    if (resource === 'participants') {
       const name = method === 'POST' ? readName(init.body, PARTICIPANT_NAME_MAX) : ''
       if (name instanceof Response) return name
       if (!exists) return groupNotFound()
@@ -244,67 +413,31 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
 
     if (method === 'GET') {
       if (!exists) return groupNotFound()
-      const items = db.expenses.filter((item) => item.group_id === groupId).sort(newestFirst)
-      return json(200, { items })
+      return json(200, { items: groupExpenses().sort(newestFirst) })
     }
 
-    const data = readObject(init.body)
-    if (data instanceof Response) return data
-
-    const description = checkText(data.description, 'description', DESCRIPTION_MAX, 'A descrição')
-    const amount = checkAmount(data.amount_cents)
-    const payer = checkId(data.paid_by_id, 'paid_by_id')
-    const split = checkSplit(data.split_between_ids)
-    const unknown = unknownFields(data, [
-      'description',
-      'amount_cents',
-      'paid_by_id',
-      'split_between_ids',
-    ])
-    if (
-      unknown.length > 0 ||
-      typeof description !== 'string' ||
-      typeof amount !== 'number' ||
-      typeof payer !== 'string' ||
-      (split !== undefined && !Array.isArray(split))
-    ) {
-      const found = [
-        typeof description === 'string' ? null : description,
-        typeof amount === 'number' ? null : amount,
-        typeof payer === 'string' ? null : payer,
-        split === undefined || Array.isArray(split) ? null : split,
-      ]
-      return invalidFields([...found.filter((item) => item !== null), ...unknown])
-    }
+    const read = readExpense(init.body, false)
+    if (read instanceof Response) return read
     if (!exists) return groupNotFound()
 
     const memberIds = members.map((member) => member.id)
-    const outsiders: FieldError[] = []
-    if (!memberIds.includes(payer)) {
-      outsiders.push(
-        problem('paid_by_id', 'not_in_group', 'Quem pagou precisa ser participante do grupo.'),
-      )
-    }
-    if (split?.some((id) => !memberIds.includes(id))) {
-      outsiders.push(
-        problem('split_between_ids', 'not_in_group', 'Escolha somente participantes do grupo.'),
-      )
-    }
     // Grupo sem participantes cai aqui: o pagador não pertence a ele.
-    if (outsiders.length > 0) return invalidFields(outsiders)
+    const found = outsiders(memberIds, read.payer, read.split)
+    if (found.length > 0) return invalidFields(found)
 
     const expense: Expense = {
       id: uuid(),
       group_id: groupId,
-      description,
-      amount_cents: amount,
-      paid_by_id: payer,
+      description: read.description,
+      amount_cents: read.amount,
+      paid_by_id: read.payer,
       // A ordem enviada não importa: vale a ordem de inclusão no grupo.
       shares: splitShares(
-        amount,
-        memberIds.filter((id) => split?.includes(id) ?? true),
+        read.amount,
+        memberIds.filter((id) => read.split?.includes(id) ?? true),
       ),
       created_at: timestamp(db),
+      version: 1,
     }
     db.expenses.push(expense)
     save()

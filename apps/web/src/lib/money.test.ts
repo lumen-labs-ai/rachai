@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatCents, parseAmount } from './money'
+import { formatAmountInput, formatCents, parseAmount } from './money'
 
 describe('valor em reais para centavos (tabela de docs/api.md)', () => {
   it.each([
@@ -52,11 +52,24 @@ describe('centavos para exibição', () => {
   it.each([
     [0, 'R$ 0,00'],
     [1, 'R$ 0,01'],
+    [10, 'R$ 0,10'],
     [334, 'R$ 3,34'],
+    [1000, 'R$ 10,00'],
+    [-1, '-R$ 0,01'],
+    [-123456, '-R$ 1.234,56'],
     [123456, 'R$ 1.234,56'],
     [100000000, 'R$ 1.000.000,00'],
   ])('mostra %i como %s', (cents, text) => {
     // O Intl separa `R$` do número com um espaço não separável.
     expect(formatCents(cents).replace(/\s/g, ' ')).toBe(text)
+  })
+})
+
+describe('centavos no campo de valor', () => {
+  it.each([1, 10, 1000, 1250, 123456, 100000000])('%i volta igual depois de lido', (cents) => {
+    const text = formatAmountInput(cents)
+
+    expect(text).not.toContain('R$')
+    expect(parseAmount(text)).toEqual({ cents })
   })
 })

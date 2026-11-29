@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useExpenses, useParticipants } from '../api/queries'
 import { ExpenseForm } from '../components/ExpenseForm'
@@ -10,6 +11,13 @@ export function ExpensesSection() {
   const { groupId } = useGroupContext()
   const participants = useParticipants(groupId)
   const expenses = useExpenses(groupId)
+  // Aviso sobre uma despesa que saiu da lista. Objeto novo a cada vez, para focar de novo.
+  const [notice, setNotice] = useState<{ message: string } | null>(null)
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus()
+  }, [notice])
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,13 +54,32 @@ export function ExpensesSection() {
         <h2 id="expenses-title" className="text-lg font-semibold">
           Despesas{expenses.data ? ` (${expenses.data.length})` : ''}
         </h2>
+        <p
+          ref={noticeRef}
+          role="status"
+          tabIndex={-1}
+          className={
+            notice
+              ? 'rounded-lg border border-emerald-700 bg-emerald-50 p-3 text-sm font-medium wrap-anywhere text-emerald-900'
+              : 'sr-only'
+          }
+        >
+          {notice?.message}
+        </p>
         <QueryList
           query={expenses}
           loadingMessage="Carregando despesas…"
           emptyMessage="Nenhuma despesa lançada ainda."
         >
           {(items) => (
-            <ExpenseList labelledBy="expenses-title" expenses={items} participants={participants} />
+            <ExpenseList
+              labelledBy="expenses-title"
+              groupId={groupId}
+              expenses={items}
+              participants={participants}
+              stale={expenses.isError}
+              onNotice={(message) => setNotice({ message })}
+            />
           )}
         </QueryList>
       </section>

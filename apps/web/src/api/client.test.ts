@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import { API_URL } from '../config'
-import { addParticipant, createGroup, listGroups, REQUEST_TIMEOUT_MS } from './client'
+import {
+  addParticipant,
+  createGroup,
+  deleteExpense,
+  getBalances,
+  listExpenses,
+  listGroups,
+  REQUEST_TIMEOUT_MS,
+  updateExpense,
+} from './client'
 import { ApiError } from './errors'
 import { shouldRetry } from './queryClient'
 
@@ -42,6 +51,80 @@ describe('cliente da API', () => {
     await expect(addParticipant('a/b?c', 'Ana')).rejects.toThrow(ApiError)
 
     expect(fetchMock.mock.calls[0][0]).toBe(`${API_URL}/groups/a%2Fb%3Fc/participants`)
+  })
+
+  it('edita com PUT e a version no corpo', async () => {
+    const changes = { description: 'X', amount_cents: 1, paid_by_id: 'p', version: 3 }
+    const fetchMock = stubFetch(Response.json({}, { status: 500 }))
+
+    await expect(updateExpense('g', 'e', changes)).rejects.toThrow(ApiError)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${API_URL}/groups/g/expenses/e`)
+    expect(init.method).toBe('PUT')
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(JSON.parse(init.body as string)).toEqual(changes)
+  })
+
+  it('exclui com DELETE, a version na consulta, sem corpo, e aceita o 204', async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }))
+
+    await expect(deleteExpense('g', 'e', 2)).resolves.toBeUndefined()
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${API_URL}/groups/g/expenses/e?version=2`)
+    expect(init.method).toBe('DELETE')
+    expect(init.body).toBeUndefined()
+    expect(init.headers).toBeUndefined()
+  })
+
+  it('não toma um 200 por exclusão feita', async () => {
+    stubFetch(new Response('<html>', { status: 200 }))
+
+    await expect(deleteExpense('g', 'e', 2)).rejects.toMatchObject({ code: 'unexpected_response' })
+  })
+
+  it.each([
+    ['saldos sem transferências', () => getBalances('g'), { balances: [] }],
+    [
+      'saldo com valor quebrado',
+      () => getBalances('g'),
+      {
+        balances: [{ participant_id: 'p', paid_cents: 1.5, share_cents: 0, balance_cents: 1.5 }],
+        transfers: [],
+      },
+    ],
+    [
+      'despesa sem version',
+      () => listExpenses('g'),
+      {
+        items: [
+          {
+            id: 'e',
+            group_id: 'g',
+            description: 'X',
+            amount_cents: 1,
+            paid_by_id: 'p',
+            shares: [],
+            created_at: '2026-12-01T10:00:00Z',
+          },
+        ],
+      },
+    ],
+  ])('recusa resposta fora do formato: %s', async (_label, call, body) => {
+    stubFetch(Response.json(body))
+
+    await expect(call()).rejects.toMatchObject({ code: 'unexpected_response' })
+  })
+
+  it('reconhece um 413 que veio sem o corpo do contrato', async () => {
+    stubFetch(new Response('Request Entity Too Large', { status: 413 }))
+
+    await expect(createGroup('x')).rejects.toMatchObject({
+      status: 413,
+      code: 'payload_too_large',
+      message: 'A requisição é grande demais.',
+    })
   })
 
   it('transforma o erro do contrato em ApiError', async () => {
