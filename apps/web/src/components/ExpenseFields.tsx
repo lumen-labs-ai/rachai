@@ -79,24 +79,33 @@ export function ExpenseFields({ draft, participants, locked, onEdit }: ExpenseFi
         <label htmlFor={ids.paid_by_id} className="font-semibold">
           Quem pagou
         </label>
-        <select
-          {...describe('paid_by_id')}
-          id={ids.paid_by_id}
-          value={draft.payerId}
-          disabled={locked}
-          onChange={(event) => {
-            draft.changePayer(event.target.value)
-            onEdit?.()
-          }}
-          className={`${styles.input} ${border('paid_by_id')}`}
-        >
-          <option value="">Escolha uma pessoa</option>
-          {participants.map((participant) => (
-            <option key={participant.id} value={participant.id}>
-              {participant.name}
-            </option>
-          ))}
-        </select>
+        <div className="relative">
+          <select
+            {...describe('paid_by_id')}
+            id={ids.paid_by_id}
+            value={draft.payerId}
+            disabled={locked}
+            onChange={(event) => {
+              draft.changePayer(event.target.value)
+              onEdit?.()
+            }}
+            // Sem a aparência nativa, que no Safari deixa o campo cinza, como desativado.
+            className={`${styles.input} appearance-none pr-10 ${border('paid_by_id')}`}
+          >
+            <option value="">Escolha uma pessoa</option>
+            {participants.map((participant) => (
+              <option key={participant.id} value={participant.id}>
+                {participant.name}
+              </option>
+            ))}
+          </select>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-600"
+          >
+            ▾
+          </span>
+        </div>
         {fieldError('paid_by_id')}
       </div>
 
