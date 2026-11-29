@@ -65,9 +65,8 @@ export function MembersSection() {
     const leaving = member.user_id === me?.id
 
     function left() {
-      // Navega antes de apagar o grupo, para a tela não o procurar de novo.
-      void navigate('/', { replace: true, state: { notice: 'left', name: groupName } })
-      cache.forget()
+      // A lista apaga o que estava guardado do grupo, já com esta tela fechada.
+      void navigate('/', { replace: true, state: { notice: 'left', name: groupName, groupId } })
     }
 
     removeMember.mutate(member.user_id, {

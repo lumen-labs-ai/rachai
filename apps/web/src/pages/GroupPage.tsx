@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { NavLink, Outlet, useMatch, useNavigate, useParams } from 'react-router'
 import { isGroupNotFound } from '../api/errors'
-import { useGroupCache, useGroups, useParticipants } from '../api/queries'
+import { useGroups, useParticipants } from '../api/queries'
 import { BackLink } from '../components/BackLink'
 import { ConfirmationProvider } from '../components/ConfirmationProvider'
 import { GroupActions } from '../components/GroupActions'
@@ -12,16 +12,13 @@ import type { GroupContext } from './groupContext'
 /** O grupo não existe, ou a conta não tem acesso: avisa na lista de grupos. */
 function GroupGone({ groupId }: { groupId: string }) {
   const navigate = useNavigate()
-  const { forget } = useGroupCache(groupId)
 
   useEffect(() => {
-    void navigate('/', { replace: true, state: { notice: 'group_not_found' } })
-    forget()
-    // Só uma vez, ao descobrir.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    void navigate('/', { replace: true, state: { notice: 'group_not_found', groupId } })
+  }, [navigate, groupId])
 
-  return <p role="status">Grupo não encontrado.</p>
+  // O aviso aparece na lista de grupos.
+  return null
 }
 
 function GroupDetails({ groupId }: { groupId: string }) {

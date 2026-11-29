@@ -139,6 +139,17 @@ describe('Tela do grupo', () => {
     expect(await screen.findByText(/Ninguém no grupo ainda/)).toBeInTheDocument()
   })
 
+  it('volta para a lista sem ficar buscando o grupo que não existe', async () => {
+    const api = stubApi()
+    renderApp(`/grupos/${UNKNOWN_ID}`)
+    await screen.findByText(/Grupo não encontrado\./)
+    await screen.findByText(/Nenhum grupo ainda/)
+    // Tempo para uma repetição aparecer, se houvesse.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(api.fetchMock.mock.calls.filter(([url]) => isParticipants(url))).toHaveLength(1)
+  })
+
   it('avisa que o grupo não existe', async () => {
     stubApi()
     renderApp(`/grupos/${UNKNOWN_ID}`)

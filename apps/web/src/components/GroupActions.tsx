@@ -120,9 +120,9 @@ function DeleteGroup({ group, onClose }: { group: Group; onClose: () => void }) 
   useBusyConfirmation(pending)
 
   function deleted() {
-    // Navega antes de apagar o grupo, para a tela não o procurar de novo.
-    void navigate('/', { replace: true, state: { notice: 'deleted', name: group.name } })
-    cache.forget()
+    // A lista apaga o que estava guardado do grupo, já com esta tela fechada.
+    const state = { notice: 'deleted', name: group.name, groupId: group.id }
+    void navigate('/', { replace: true, state })
   }
 
   async function confirm() {

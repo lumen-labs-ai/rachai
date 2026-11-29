@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { useCreateGroup, useGroups } from '../api/queries'
+import { useCreateGroup, useForgetGroup, useGroups } from '../api/queries'
 import { NameForm } from '../components/NameForm'
 import { QueryList } from '../components/QueryList'
 import { styles } from '../components/styles'
@@ -12,12 +12,17 @@ import { useDocumentTitle } from '../lib/useDocumentTitle'
 function Arrival() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [arrival] = useState(() => location.state as { notice?: string; name?: string } | null)
+  const [arrival] = useState(
+    () => location.state as { notice?: string; name?: string; groupId?: string } | null,
+  )
+  const forgetGroup = useForgetGroup()
 
-  // O aviso aparece uma vez: não volta ao recarregar a página.
   useEffect(() => {
-    if (arrival) void navigate('.', { replace: true, state: null })
-  }, [arrival, navigate])
+    if (!arrival) return
+    if (arrival.groupId) forgetGroup(arrival.groupId)
+    // O aviso aparece uma vez: não volta ao recarregar a página.
+    void navigate('.', { replace: true, state: null })
+  }, [arrival, navigate, forgetGroup])
 
   if (arrival?.notice === 'group_not_found') {
     return (
