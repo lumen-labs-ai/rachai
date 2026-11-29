@@ -49,6 +49,18 @@ class GroupNotFoundError(DomainError):
     message = "Grupo não encontrado."
 
 
+class ExpenseNotFoundError(DomainError):
+    status_code = 404
+    code = "expense_not_found"
+    message = "Despesa não encontrada."
+
+
+class ExpenseChangedError(DomainError):
+    status_code = 409
+    code = "expense_changed"
+    message = "A despesa foi alterada. Recarregue e tente de novo."
+
+
 class ParticipantNameTakenError(DomainError):
     status_code = 409
     code = "participant_name_taken"
@@ -67,6 +79,11 @@ MISSING_MESSAGES = {
     "description": "Informe a descrição.",
     "amount_cents": "Informe o valor.",
     "paid_by_id": "Informe quem pagou.",
+    "version": "Informe a versão da despesa.",
+}
+INVALID_PATH_MESSAGES = {
+    "group_id": "O identificador do grupo precisa ser um UUID.",
+    "expense_id": "O identificador da despesa precisa ser um UUID.",
 }
 
 
@@ -89,11 +106,8 @@ def _field_error(error: Mapping[str, Any]) -> FieldError:
     if kind == "json_invalid":
         return INVALID_JSON
     if location[0] == "path":
-        return FieldError(
-            field=str(location[-1]),
-            code="invalid_format",
-            message="O identificador do grupo precisa ser um UUID.",
-        )
+        field = str(location[-1])
+        return FieldError(field=field, code="invalid_format", message=INVALID_PATH_MESSAGES[field])
     if len(location) == 1:  # o problema é o corpo inteiro
         if kind == "missing" or error.get("input") is None:  # ausente ou `null`
             return FieldError(field="body", code="required", message="Envie os dados em JSON.")

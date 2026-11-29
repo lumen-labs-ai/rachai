@@ -54,7 +54,7 @@ def test_unexpected_failure_hides_details(
     assert "Fulano" not in caplog.text
 
 
-@pytest.mark.parametrize("method", ["GET", "POST"])
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT", "DELETE"])
 def test_preflight_allows_web_origin(method: str) -> None:
     response = client.options(
         "/groups",
@@ -71,13 +71,13 @@ def test_preflight_allows_web_origin(method: str) -> None:
     assert "content-type" in response.headers["access-control-allow-headers"].lower()
 
 
-def test_cors_allows_only_get_and_post() -> None:
+def test_cors_allows_only_the_contract_methods() -> None:
     response = client.options(
-        "/groups", headers={"Origin": WEB_ORIGIN, "Access-Control-Request-Method": "DELETE"}
+        "/groups", headers={"Origin": WEB_ORIGIN, "Access-Control-Request-Method": "PATCH"}
     )
 
     assert response.status_code == 400
-    assert response.headers["access-control-allow-methods"] == "GET, POST"
+    assert response.headers["access-control-allow-methods"] == "GET, POST, PUT, DELETE"
 
 
 def test_preflight_refuses_other_origin() -> None:
@@ -113,6 +113,8 @@ def test_docs_show_400_instead_of_422() -> None:
         ("/groups/{group_id}/expenses", "post"): {"201", "400", "404"},
         ("/groups/{group_id}/expenses", "get"): {"200", "400", "404"},
         ("/groups/{group_id}/balances", "get"): {"200", "400", "404"},
+        ("/groups/{group_id}/expenses/{expense_id}", "put"): {"200", "400", "404", "409"},
+        ("/groups/{group_id}/expenses/{expense_id}", "delete"): {"204", "400", "404", "409"},
         ("/health", "get"): {"200"},
     }
     assert "ErrorResponse" in schema["components"]["schemas"]
