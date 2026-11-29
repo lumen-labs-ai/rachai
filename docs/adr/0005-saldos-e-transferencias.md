@@ -14,6 +14,8 @@ podem ser editadas e excluídas.
 - O saldo é **calculado na leitura**: o que a pessoa pagou menos a soma das partes dela.
   Nada de saldo gravado nem cache.
 - A leitura usa um único retrato do banco (transação `REPEATABLE READ`).
+- As somas são feitas no PostgreSQL, em um número fixo de
+  [consultas](../api.md#consultas-ao-banco), qualquer que seja o número de despesas.
 - As transferências seguem uma regra gulosa: o maior devedor paga ao maior credor o menor
   dos dois valores, até zerar; empates pela ordem de inclusão no grupo.
 - A API devolve saldos e transferências na mesma resposta. O cálculo das transferências é
@@ -27,6 +29,6 @@ podem ser editadas e excluídas.
 - Há no máximo `k - 1` transferências para `k` pessoas com saldo diferente de zero, mas não
   necessariamente o mínimo: achar o mínimo exige testar combinações, o que cresce rápido
   demais com o grupo e não compensa aqui.
-- O custo da leitura cresce com o número de despesas. Se pesar, a decisão é revista com
-  medições.
+- O número de consultas não cresce, mas o trabalho do banco para somar cresce com o número
+  de despesas. Se pesar, a decisão é revista com medições.
 - Uma pessoa pode ser orientada a pagar a alguém com quem não dividiu nenhuma despesa.

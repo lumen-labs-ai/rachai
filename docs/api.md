@@ -379,6 +379,19 @@ Exemplo: A paga `3000`, divididos por A, B e C. A tem `paid_cents` `3000`, `shar
 `1000` e `balance_cents` `2000`; B e C ficam com `-1000` cada. As transferências são
 B→A `1000` e C→A `1000`.
 
+### Consultas ao banco
+
+A resposta `200` usa sempre **4 consultas** (`SELECT`), com qualquer número de despesas e
+de participantes, inclusive nenhum:
+
+1. o grupo;
+2. os participantes, na ordem de inclusão;
+3. a soma de `amount_cents` por pagador;
+4. a soma de `share_cents` por participante, nas despesas do grupo.
+
+As somas são feitas no PostgreSQL (`sum` com `GROUP BY`): a API não carrega as despesas
+nem as partes. As quatro consultas leem um único retrato do banco.
+
 ### Transferências sugeridas
 
 Dizem quem paga quanto a quem para zerar os saldos:

@@ -185,7 +185,8 @@ colunas são obrigatórias.
 - O cálculo da [divisão](api.md#divisão) é uma função sem banco nem HTTP em
   `app/services/`.
 - A lista de despesas carrega as partes em lotes, nunca com uma consulta por despesa. Com
-  o `selectinload` do SQLAlchemy, é uma consulta de partes a cada 500 despesas.
+  o `selectinload` do SQLAlchemy, é uma consulta de partes a cada 500 despesas. Isso vale
+  só para a lista: os saldos têm [número fixo de consultas](api.md#consultas-ao-banco).
 - Nenhuma chave estrangeira tem `ON DELETE CASCADE`: a exclusão de uma despesa apaga, no
   serviço e na mesma transação, as partes e depois a despesa.
 
@@ -199,10 +200,12 @@ Previsto com a edição, a exclusão e os saldos
   (`SELECT ... FOR UPDATE`), conferir o grupo, os participantes e a `version`, e gravar.
   Na edição, apague as partes antigas e envie esse comando ao banco (`flush`) antes de
   inserir as novas, que repetem a chave primária; depois some 1 à `version`.
-- A lista de despesas e os saldos juntam despesas e partes, em mais de uma consulta ou
-  tabela: usam um único retrato do banco, em transação `REPEATABLE READ` definida antes
-  da primeira consulta. Sem isso, uma edição entre duas leituras mostraria o total de
+- A lista de despesas e os saldos leem totais e partes em consultas separadas: cada
+  resposta usa um único retrato do banco, em transação `REPEATABLE READ` definida antes
+  da primeira consulta. Sem isso, uma edição entre duas leituras misturaria o total de
   uma versão com as partes de outra.
+- Os saldos usam sempre [4 consultas](api.md#consultas-ao-banco), com as somas feitas no
+  PostgreSQL, sem carregar despesas nem partes.
 - O cálculo das [transferências](api.md#transferências-sugeridas) é uma função sem banco
   nem HTTP em `app/services/`.
 - `sum()` de `bigint` volta do PostgreSQL como `numeric` (`Decimal` no Python): converta
