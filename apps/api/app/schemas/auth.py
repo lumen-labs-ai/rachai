@@ -11,7 +11,7 @@ from pydantic_core import PydanticCustomError
 from app.models import EMAIL_MAX_LENGTH
 from app.schemas.common import RequestModel, ResponseModel, UtcDatetime
 
-PASSWORD_MIN_LENGTH = 15
+PASSWORD_MIN_LENGTH = 5
 PASSWORD_MAX_LENGTH = 128
 
 _EMAIL = re.compile(r"[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+")

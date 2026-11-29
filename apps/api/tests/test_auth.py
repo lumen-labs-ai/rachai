@@ -203,15 +203,18 @@ def test_rejects_invalid_email(anonymous: TestClient, email: object, code: str) 
 @pytest.mark.parametrize(
     "password",
     [
-        "a" * 15,
+        "a" * 5,
+        "12345",  # sem exigência de composição
+        "abcde",
+        "a b c",
         "a" * 128,
-        "\U0001f511" * 15,  # o limite conta code points
+        "\U0001f511" * 5,  # o limite conta code points
         "\U0001f511" * 128,
-        "a\u0303" * 15,  # 30 antes do NFC, 15 depois
+        "a\u0303" * 5,  # 10 antes do NFC, 5 depois
         "a\u0303" * 128,
         "  senha com espaco nas pontas  ",
         "so letras sem numero nem simbolo",
-        "\u200d" * 15,  # não é caractere de controle
+        "\u200d" * 5,  # não é caractere de controle
         "      x        ",
     ],
 )
@@ -231,9 +234,11 @@ def test_accepts_password(anonymous: TestClient, password: str) -> None:
         (" " * 20, "required"),
         ("\u00a0\u3000" * 10, "required"),
         (123456789012345, "invalid_type"),
-        (["x" * 15], "invalid_type"),
-        ("a" * 14, "too_short"),
-        ("a\u0303" * 14, "too_short"),
+        (["x" * 5], "invalid_type"),
+        ("a" * 4, "too_short"),
+        ("1", "too_short"),
+        ("Ab1!", "too_short"),
+        ("a\u0303" * 4, "too_short"),
         ("a" * 129, "too_long"),
         ("senha com\nquebra de linha", "invalid_characters"),
         ("senha com\ttabulacao aqui", "invalid_characters"),
@@ -248,6 +253,28 @@ def test_rejects_invalid_password(anonymous: TestClient, password: object, code:
     response = post_raw(anonymous, "/auth/register", json.dumps({**ACCOUNT, "password": password}))
 
     assert_field_errors(response, {"password": code})
+
+
+@pytest.mark.parametrize(("size", "status"), [(4, 400), (5, 201), (128, 201), (129, 400)])
+def test_password_size_limits(anonymous: TestClient, size: int, status: int) -> None:
+    response = anonymous.post("/auth/register", json={**ACCOUNT, "password": "a" * size})
+
+    assert response.status_code == status, response.text
+
+
+def test_an_account_created_with_a_long_password_keeps_logging_in(
+    anonymous: TestClient, clean_database: Engine
+) -> None:
+    # Como uma conta de antes da mudança: o hash já está no banco, e o login não tem mínimo.
+    old = "frase longa criada com a regra anterior"
+    register(new_client(), password="outra senha qualquer")
+    stored = PasswordHasher(time_cost=2, memory_cost=19_456, parallelism=1).hash(old)
+    with clean_database.begin() as connection:
+        connection.execute(text("UPDATE users SET password_hash = :hash"), {"hash": stored})
+
+    response = anonymous.post("/auth/login", json={**ACCOUNT, "password": old})
+
+    assert response.status_code == 200
 
 
 def test_password_is_not_trimmed(anonymous: TestClient) -> None:
@@ -271,7 +298,7 @@ def test_password_is_normalized_for_login(anonymous: TestClient) -> None:
 
 def test_explains_the_register_errors(anonymous: TestClient) -> None:
     missing = anonymous.post("/auth/register", json={})
-    short = anonymous.post("/auth/register", json={"email": "ana", "password": "curta"})
+    short = anonymous.post("/auth/register", json={"email": "ana", "password": "zqxw"})
     extra = anonymous.post("/auth/register", json={**ACCOUNT, "role": "owner"})
 
     assert_field_errors(missing, {"email": "required", "password": "required"})
@@ -281,10 +308,10 @@ def test_explains_the_register_errors(anonymous: TestClient) -> None:
     ]
     assert [item["message"] for item in short.json()["error"]["fields"]] == [
         "Informe um e-mail válido.",
-        "A senha precisa ter pelo menos 15 caracteres.",
+        "A senha precisa ter pelo menos 5 caracteres.",
     ]
     assert_field_errors(extra, {"role": "unknown_field"})
-    assert "curta" not in short.text
+    assert "zqxw" not in short.text
 
 
 @pytest.mark.parametrize("path", ["/auth/register", "/auth/login"])
