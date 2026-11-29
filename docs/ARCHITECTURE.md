@@ -61,10 +61,10 @@ servidor) e Vitest com Testing Library (testes).
 
 | Pasta em `apps/web/src` | Responsabilidade |
 | --- | --- |
-| `pages/` | uma tela por rota: `/` (grupos) e `/grupos/:groupId` (participantes) |
+| `pages/` | uma tela por rota: `/` (grupos), `/grupos/:groupId` (participantes) e `/grupos/:groupId/despesas` (despesas) |
 | `components/` | partes reaproveitadas das telas |
 | `api/` | chamadas, tipos, erros, consultas e a API simulada |
-| `lib/` | funções sem interface, como a conferência de nomes |
+| `lib/` | funções sem interface, como a conferência de nomes e a [conversão de reais](api.md#valores-em-reais-na-tela) |
 
 - O acesso à API fica concentrado em um módulo; componentes não montam URLs.
 - Dados do servidor ficam no TanStack Query. Estado global próprio só com necessidade
