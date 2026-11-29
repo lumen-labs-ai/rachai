@@ -10,7 +10,7 @@ function HostWarning() {
   if (apiHost === hostname || import.meta.env.MODE === 'mock') return null
 
   return (
-    <p role="alert" className="rounded-lg border border-amber-700 bg-amber-50 p-3 text-sm text-amber-900">
+    <p role="note" className="rounded-lg border border-amber-700 bg-amber-50 p-3 text-sm text-amber-900">
       O login não vai se manter: a tela foi aberta em <strong>{hostname}</strong> e a API está
       em <strong>{apiHost}</strong>. Abra o Rachaí em{' '}
       <a className="font-semibold underline" href={`http://${apiHost}${port && `:${port}`}/`}>
