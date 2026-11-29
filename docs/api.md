@@ -18,7 +18,8 @@ aqui antes da implementação.
 - Endereço local: `http://localhost:8000`. Sem prefixo de versão e sem barra no final.
 - Corpo em JSON, com `Content-Type: application/json`. Campos em `snake_case`. Com outro
   tipo, ou sem o cabeçalho, o corpo não é lido como JSON e a resposta é `400`.
-- Identificadores são UUID em texto.
+- Identificadores são UUID em texto. A API aceita letras maiúsculas ou minúsculas e
+  sempre devolve minúsculas.
 - Datas e horas em ISO 8601, em UTC: `2026-12-01T14:30:00Z`. Podem trazer fração de
   segundo.
 - Listas vêm em `{"items": [...]}`, completas, sem paginação. Lista vazia é
@@ -258,9 +259,12 @@ participante adicionado depois não entra em despesa antiga.
 A API só trabalha com centavos. A tela converte o texto digitado sem passar por número
 decimal:
 
-1. Remove espaços das pontas e um `R$` no começo, com os espaços que o seguem.
-2. Aceita somente `^([1-9][0-9]{0,2}(\.[0-9]{3})+|[0-9]+)(,[0-9]{1,2})?$`: ponto só como
-   separador de milhar, vírgula como decimal.
+1. Remove espaços das pontas e um `R$` no começo, com os espaços que o seguem. Espaço é
+   tudo o que `trim()` e `\s` do JavaScript tratam como espaço, inclusive o não separável
+   (U+00A0), que o `Intl` escreve entre `R$` e o número.
+2. Aceita somente `^([1-9][0-9]{0,2}(\.[0-9]{3})+|0|[1-9][0-9]*)(,[0-9]{1,2})?$`: ponto
+   só como separador de milhar, vírgula como decimal e nenhum zero à esquerda (`0,50` é
+   aceito; `00,50` não).
 3. Calcula `reais * 100 + centavos`, com números inteiros: os `reais` sem os pontos, e os
    `centavos` completados à direita até dois dígitos (`5` vira `50`; sem vírgula, `0`).
 4. Confere os [limites do valor](#valor).
@@ -276,10 +280,14 @@ decimal:
 | `1.234,56` | `123456` |
 | `1.234` | `123400` |
 | `R$ 1.000.000,00` | `100000000` |
+| `"R$\u00A012,50"` (texto em JavaScript, como o `Intl` escreve) | `1250` |
 | `12.34` | recusado |
 | `0.500` | recusado |
 | `0,005` | recusado |
 | `12,` | recusado |
+| `012,50` | recusado |
+| `0012` | recusado |
+| `01.234,56` | recusado |
 | `-1` | recusado |
 | `0` | recusado (abaixo do mínimo) |
 | `1.000.000,01` | recusado (acima do máximo) |
