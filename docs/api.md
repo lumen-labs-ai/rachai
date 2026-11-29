@@ -16,9 +16,6 @@ aqui antes da implementação.
 | [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | implementada |
 | [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | implementada |
 
-Também ainda não implementados, nas rotas que já existem: os
-[limites de tamanho](#limites-de-tamanho).
-
 ## Convenções
 
 - Endereço local: `http://localhost:8000`. Sem prefixo de versão e sem barra no final.
