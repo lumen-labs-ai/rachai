@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { useExpenses, useParticipants } from '../api/queries'
+import { useExpenses, useParticipants, usePayments } from '../api/queries'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { ExpenseList } from '../components/ExpenseList'
 import { QueryList } from '../components/QueryList'
@@ -11,6 +11,8 @@ export function ExpensesSection() {
   const { groupId } = useGroupContext()
   const participants = useParticipants(groupId)
   const expenses = useExpenses(groupId)
+  // Já busca os pagamentos: editar ou excluir precisa saber se há algum.
+  usePayments(groupId)
   // Aviso sobre uma despesa que saiu da lista. Objeto novo a cada vez, para focar de novo.
   const [notice, setNotice] = useState<{ message: string } | null>(null)
   const noticeRef = useRef<HTMLParagraphElement>(null)

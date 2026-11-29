@@ -8,7 +8,7 @@ const isBalances = (url: string) => url.endsWith('/balances')
 const lines = async (name: string) =>
   within(await screen.findByRole('list', { name }))
     .getAllByRole('listitem')
-    .map((item) => item.textContent!.replace(/\s/g, ' '))
+    .map((item) => item.textContent!.replace('Registrar pagamento', '').replace(/\s/g, ' '))
 const section = (name: string) =>
   within(screen.getByRole('navigation', { name: 'Seções do grupo' })).getByRole('link', { name })
 
@@ -25,6 +25,7 @@ function openWith(data: Balances, names: string[]) {
         })),
       })
     }
+    if (url.endsWith('/payments')) return Response.json({ items: [] })
     return isBalances(url) ? Response.json(data) : undefined
   })
   return renderApp(`/grupos/${GROUP_ID}/saldos`)
@@ -34,6 +35,8 @@ const balance = (participant_id: string, paid_cents: number, share_cents: number
   participant_id,
   paid_cents,
   share_cents,
+  sent_cents: 0,
+  received_cents: 0,
   balance_cents: paid_cents - share_cents,
 })
 
@@ -147,7 +150,7 @@ describe('Saldos do grupo', () => {
         ? apiError(500, 'internal_error', 'Falha inesperada.')
         : isBalances(url)
           ? Response.json({ balances: [], transfers: [] })
-          : url.endsWith('/participants')
+          : /\/(participants|payments)$/.test(url)
             ? Response.json({ items: [] })
             : undefined,
     )

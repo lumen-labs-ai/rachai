@@ -35,6 +35,10 @@ const TEXTS: Record<string, string> = {
   owner_cannot_leave: 'O dono não pode sair do grupo nem ser removido.',
   participant_name_taken: 'Já existe um participante com esse nome no grupo.',
   payload_too_large: 'A requisição é grande demais.',
+  payment_exceeds_balance: 'Este valor passa do que está em aberto',
+  payment_not_found: 'Este pagamento não existe mais.',
+  participant_in_use: 'Este participante já aparece em despesas ou pagamentos',
+  participant_not_found: 'Este participante não existe mais.',
 }
 
 export function errorMessage(error: unknown): string {

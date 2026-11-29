@@ -3,6 +3,8 @@ import { NavLink, Outlet, useMatch, useNavigate, useParams } from 'react-router'
 import { isGroupNotFound } from '../api/errors'
 import { useGroupCache, useGroups, useParticipants } from '../api/queries'
 import { BackLink } from '../components/BackLink'
+import { ConfirmationProvider } from '../components/ConfirmationProvider'
+import { GroupActions } from '../components/GroupActions'
 import { styles } from '../components/styles'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import type { GroupContext } from './groupContext'
@@ -39,36 +41,42 @@ function GroupDetails({ groupId }: { groupId: string }) {
         : null
 
   const notFound = isGroupNotFound(participants.error)
-  const name = groups.data?.find((group) => group.id === groupId)?.name
+  const group = groups.data?.find((item) => item.id === groupId)
+  const name = group?.name
   const title = name ?? (groups.isFetching ? 'Carregando grupo…' : 'Grupo')
   useDocumentTitle(section ? `${section} · ${title}` : title)
 
   if (notFound) return <GroupGone groupId={groupId} />
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <BackLink />
-        <h1 className="text-2xl font-bold wrap-anywhere">{title}</h1>
+    // Uma confirmação por vez no grupo inteiro.
+    <ConfirmationProvider>
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-1">
+          <BackLink />
+          <h1 className="text-2xl font-bold wrap-anywhere">{title}</h1>
+        </div>
+
+        {group?.role === 'owner' && <GroupActions group={group} />}
+
+        <nav aria-label="Seções do grupo" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <NavLink to="." end className={styles.tab}>
+            Participantes
+          </NavLink>
+          <NavLink to="despesas" className={styles.tab}>
+            Despesas
+          </NavLink>
+          <NavLink to="saldos" className={styles.tab}>
+            Saldos
+          </NavLink>
+          <NavLink to="membros" className={styles.tab}>
+            Membros
+          </NavLink>
+        </nav>
+
+        <Outlet context={{ groupId } satisfies GroupContext} />
       </div>
-
-      <nav aria-label="Seções do grupo" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <NavLink to="." end className={styles.tab}>
-          Participantes
-        </NavLink>
-        <NavLink to="despesas" className={styles.tab}>
-          Despesas
-        </NavLink>
-        <NavLink to="saldos" className={styles.tab}>
-          Saldos
-        </NavLink>
-        <NavLink to="membros" className={styles.tab}>
-          Membros
-        </NavLink>
-      </nav>
-
-      <Outlet context={{ groupId } satisfies GroupContext} />
-    </div>
+    </ConfirmationProvider>
   )
 }
 

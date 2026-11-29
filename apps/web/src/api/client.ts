@@ -11,7 +11,9 @@ import type {
   Group,
   Member,
   NewExpense,
+  NewPayment,
   Participant,
+  Payment,
   Share,
   Transfer,
   User,
@@ -85,7 +87,13 @@ function isExpense(value: unknown): value is Expense {
 function isBalance(value: unknown): value is Balance {
   return (
     hasStrings(value, ['participant_id']) &&
-    hasIntegers(value, ['paid_cents', 'share_cents', 'balance_cents'])
+    hasIntegers(value, [
+      'paid_cents',
+      'share_cents',
+      'sent_cents',
+      'received_cents',
+      'balance_cents',
+    ])
   )
 }
 
@@ -103,6 +111,21 @@ function isBalances(value: unknown): value is Balances {
     value.balances.every(isBalance) &&
     Array.isArray(value.transfers) &&
     value.transfers.every(isTransfer)
+  )
+}
+
+function isPayment(value: unknown): value is Payment {
+  return (
+    isRecord(value) &&
+    hasStrings(value, [
+      'id',
+      'group_id',
+      'from_participant_id',
+      'to_participant_id',
+      'created_at',
+    ]) &&
+    hasIntegers(value, ['amount_cents']) &&
+    (value.canceled_at === null || typeof value.canceled_at === 'string')
   )
 }
 
@@ -265,4 +288,46 @@ export function getBalances(groupId: string): Promise<Balances> {
 export async function checkHealth(): Promise<true> {
   await request('/health', isHealth)
   return true
+}
+
+export function renameGroup(groupId: string, name: string): Promise<Group> {
+  return request(groupPath(groupId), isGroup, { method: 'PUT', body: { name } })
+}
+
+export function deleteGroup(groupId: string): Promise<void> {
+  return request(groupPath(groupId), isNoContent, { method: 'DELETE' })
+}
+
+const participantPath = (groupId: string, participantId: string) =>
+  `${participantsPath(groupId)}/${encodeURIComponent(participantId)}`
+
+export function renameParticipant(
+  groupId: string,
+  participantId: string,
+  name: string,
+): Promise<Participant> {
+  return request(participantPath(groupId, participantId), isParticipant, {
+    method: 'PUT',
+    body: { name },
+  })
+}
+
+export function deleteParticipant(groupId: string, participantId: string): Promise<void> {
+  return request(participantPath(groupId, participantId), isNoContent, { method: 'DELETE' })
+}
+
+const paymentsPath = (groupId: string) => `${groupPath(groupId)}/payments`
+
+export async function listPayments(groupId: string): Promise<Payment[]> {
+  return (await request(paymentsPath(groupId), isListOf(isPayment))).items
+}
+
+export function createPayment(groupId: string, payment: NewPayment): Promise<Payment> {
+  return request(paymentsPath(groupId), isPayment, { method: 'POST', body: payment })
+}
+
+export function cancelPayment(groupId: string, paymentId: string): Promise<Payment> {
+  return request(`${paymentsPath(groupId)}/${encodeURIComponent(paymentId)}/cancel`, isPayment, {
+    method: 'POST',
+  })
 }

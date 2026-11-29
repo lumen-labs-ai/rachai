@@ -1,13 +1,10 @@
 // API simulada, conforme docs/api.md, para desenvolver sem a API real (`npm run dev:mock`)
 // e para os testes. Os dados ficam no armazenamento do navegador. Ela não reproduz a regra de
 // caracteres não permitidos nem a recusa de `1250.0`: quem valida de verdade é a API.
-import { AMOUNT_MAX_CENTS } from '../lib/money'
 import {
   DESCRIPTION_MAX,
   GROUP_NAME_MAX,
-  normalizeName,
   PARTICIPANT_NAME_MAX,
-  RAW_TEXT_MAX,
 } from '../lib/names'
 import {
   createLimiter,
@@ -18,6 +15,7 @@ import {
   sessionUser,
 } from './mockAccounts'
 import { computeBalances } from './mockBalances'
+import { checkAmount, checkId, checkText, readName } from './mockChecks'
 import {
   failure,
   invalid,
@@ -37,6 +35,7 @@ import {
 } from './mockHttp'
 import type { MockStorage } from './mockHttp'
 import type { Expense, FieldError, Participant, Share } from './types'
+import { handlePayments } from './mockPayments'
 
 export { MOCK_STORAGE_KEY }
 
@@ -44,58 +43,6 @@ const SPLIT_MAX = 500
 const BODY_MAX_BYTES = 65_536
 const VERSION_MAX = 2_147_483_647
 
-/** Texto de nome ou descrição: devolve o texto normalizado ou o erro do campo. */
-function checkText(
-  value: unknown,
-  field: string,
-  max: number,
-  subject: string,
-): string | FieldError {
-  if (value === undefined || value === null) return problem(field, 'required', 'Campo obrigatório.')
-  if (typeof value !== 'string') return problem(field, 'invalid_type', 'Precisa ser texto.')
-
-  // Como na API, o texto bruto longo demais recebe a mensagem do limite do campo.
-  const tooLong = () => problem(field, 'too_long', `${subject} pode ter no máximo ${max} caracteres.`)
-  if ([...value].length > RAW_TEXT_MAX) return tooLong()
-
-  const normalized = normalizeName(value)
-  if (!normalized) return problem(field, 'required', 'Campo obrigatório.')
-  if ([...normalized].length > max) return tooLong()
-  return normalized
-}
-
-/** Valida o corpo de um POST de nome. Devolve o nome normalizado ou a resposta de erro. */
-function readName(body: unknown, max: number): string | Response {
-  const data = readObject(body)
-  if (data instanceof Response) return data
-
-  const [unknownField] = unknownFields(data, ['name'])
-  if (unknownField) return invalidFields([unknownField])
-
-  const name = checkText(data.name, 'name', max, 'O nome')
-  return typeof name === 'string' ? name : invalidFields([name])
-}
-
-function checkAmount(value: unknown): number | FieldError {
-  const field = 'amount_cents'
-  if (value === undefined || value === null) return problem(field, 'required', 'Informe o valor.')
-  if (typeof value !== 'number' || !Number.isInteger(value)) {
-    return problem(field, 'invalid_type', 'O valor precisa ser um inteiro em centavos.')
-  }
-  if (value < 1 || value > AMOUNT_MAX_CENTS) {
-    return problem(field, 'out_of_range', 'O valor precisa ficar entre R$ 0,01 e R$ 1.000.000,00.')
-  }
-  return value
-}
-
-function checkId(value: unknown, field: string): string | FieldError {
-  if (value === undefined || value === null) return problem(field, 'required', 'Campo obrigatório.')
-  if (typeof value !== 'string') return problem(field, 'invalid_type', 'Precisa ser texto.')
-  if (!UUID.test(value)) return problem(field, 'invalid_format', 'Identificador inválido.')
-  return value.toLowerCase()
-}
-
-/** `split_between_ids`, na ordem de conferência do contrato. `undefined`: todos. */
 function checkSplit(value: unknown): string[] | undefined | FieldError {
   const field = 'split_between_ids'
   if (value === undefined) return undefined
@@ -240,9 +187,9 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
 
     if (pathname === '/groups') {
       if (method === 'GET') {
-        const items = db.groups.sort(newestFirst).flatMap((group) => {
+        const items = db.groups.sort(newestFirst).flatMap(({ deleted_at, ...group }) => {
           const role = roleIn(db, group.id, me.id)
-          return role ? [{ ...group, role }] : []
+          return role && !deleted_at ? [{ ...group, role }] : []
         })
         return json(200, { items })
       }
@@ -263,18 +210,30 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
     }
 
     const match =
-      /^\/groups\/([^/]+)\/(participants|expenses|balances|members)(?:\/([^/]+))?$/.exec(pathname)
-    const [, rawGroupId, resource, rawItemId] = match ?? []
+      /^\/groups\/([^/]+)(?:\/(participants|expenses|balances|members|payments)(?:\/([^/]+)(\/cancel)?)?)?$/.exec(
+        pathname,
+      )
+    const [, rawGroupId, resource, rawItemId, cancel] = match ?? []
     const rawExpenseId = resource === 'expenses' ? rawItemId : undefined
-    if (!match || (rawItemId && resource !== 'expenses' && resource !== 'members')) {
+    const rawParticipantId = resource === 'participants' ? rawItemId : undefined
+    // `cancel` só existe em um pagamento, e um pagamento só tem essa ação.
+    if (
+      !match ||
+      (resource === 'balances' && rawItemId) ||
+      (resource === 'payments' ? Boolean(rawItemId) !== Boolean(cancel) : cancel)
+    ) {
       return failure(404, 'not_found', 'Rota não encontrada.')
     }
     if (resource !== 'members') {
-      const accepted = rawExpenseId
+      const accepted = !resource
         ? ['PUT', 'DELETE']
-        : resource === 'balances'
-          ? ['GET']
-          : ['GET', 'POST']
+        : rawExpenseId || rawParticipantId
+          ? ['PUT', 'DELETE']
+          : resource === 'balances'
+            ? ['GET']
+            : cancel
+              ? ['POST']
+              : ['GET', 'POST']
       if (!accepted.includes(method)) return methodNotAllowed()
     }
 
@@ -283,11 +242,93 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
       return invalid('group_id', 'invalid_format', 'Identificador de grupo inválido.')
     }
     const groupId = rawGroupId.toLowerCase()
-    // Grupo que não existe e grupo sem acesso respondem igual.
-    const exists = roleIn(db, groupId, me.id) !== undefined
+    // Grupo que não existe, excluído ou sem acesso respondem igual.
+    const group = db.groups.find((item) => item.id === groupId && !item.deleted_at)
+    const role = group && roleIn(db, groupId, me.id)
+    const exists = role !== undefined
+    const ownerRequired = () =>
+      failure(403, 'owner_required', 'Só o dono do grupo pode fazer isso.')
     const members = db.participants.filter((item) => item.group_id === groupId).sort(oldestFirst)
 
     const groupExpenses = () => db.expenses.filter((item) => item.group_id === groupId)
+
+    if (!resource) {
+      const name = method === 'PUT' ? readName(init.body, GROUP_NAME_MAX) : ''
+      if (name instanceof Response) return name
+      if (!group || !role) return groupNotFound()
+      if (role !== 'owner') return ownerRequired()
+      if (method === 'DELETE') {
+        // Exclusão lógica: os dados continuam guardados.
+        group.deleted_at = timestamp(db)
+        persist()
+        return noContent()
+      }
+      group.name = name
+      persist()
+      return json(200, { id: group.id, name, created_at: group.created_at, role })
+    }
+
+    if (resource === 'payments') {
+      return handlePayments(db, {
+        groupId,
+        exists,
+        rawPaymentId: rawItemId,
+        method,
+        body: init.body,
+        memberIds: members.map((member) => member.id),
+        expenses: groupExpenses(),
+        persist,
+      })
+    }
+
+    if (rawParticipantId) {
+      if (!UUID.test(rawParticipantId)) {
+        return invalid('participant_id', 'invalid_format', 'Identificador inválido.')
+      }
+      const name = method === 'PUT' ? readName(init.body, PARTICIPANT_NAME_MAX) : ''
+      if (name instanceof Response) return name
+      if (!exists) return groupNotFound()
+      if (role !== 'owner') return ownerRequired()
+      const id = rawParticipantId.toLowerCase()
+      const participant = members.find((item) => item.id === id)
+      if (!participant) {
+        return failure(404, 'participant_not_found', 'Participante não encontrado.')
+      }
+      if (method === 'DELETE') {
+        // Pagamento desfeito também conta: o registro continua guardado.
+        const used =
+          groupExpenses().some(
+            (item) =>
+              item.paid_by_id === id || item.shares.some((share) => share.participant_id === id),
+          ) ||
+          db.payments.some(
+            (item) => item.from_participant_id === id || item.to_participant_id === id,
+          )
+        if (used) {
+          return failure(
+            409,
+            'participant_in_use',
+            'O participante está em despesa ou pagamento.',
+          )
+        }
+        db.participants = db.participants.filter((item) => item.id !== id)
+        persist()
+        return noContent()
+      }
+      const taken = members.some(
+        (item) => item.id !== id && item.name.toLowerCase() === name.toLowerCase(),
+      )
+      if (taken) {
+        return failure(
+          409,
+          'participant_name_taken',
+          'Já existe um participante com esse nome no grupo.',
+        )
+      }
+      participant.name = name
+      persist()
+      return json(200, participant)
+    }
 
     if (resource === 'members') {
       if (!exists) return groupNotFound()
@@ -297,7 +338,8 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
     if (resource === 'balances') {
       if (!exists) return groupNotFound()
       const memberIds = members.map((member) => member.id)
-      return json(200, computeBalances(memberIds, groupExpenses()))
+      const payments = db.payments.filter((item) => item.group_id === groupId)
+      return json(200, computeBalances(memberIds, groupExpenses(), payments))
     }
 
     if (rawExpenseId) {
