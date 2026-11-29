@@ -20,13 +20,12 @@ export function textError(
   requiredMessage: string,
   subject = 'O nome',
 ): string | null {
-  // O texto bruto é conferido antes de normalizar, como na API.
-  if ([...value].length > RAW_TEXT_MAX) {
-    return `${subject} pode ter no máximo 1.000 caracteres, contando espaços.`
-  }
+  // Como na API, os dois limites mostram o do campo: é o número que a pessoa precisa saber.
+  const tooLong = `${subject} pode ter no máximo ${max} caracteres.`
+  // O texto bruto é conferido antes de normalizar.
+  if ([...value].length > RAW_TEXT_MAX) return tooLong
   const text = normalizeName(value)
   if (!text) return requiredMessage
   // Conta caracteres Unicode: `text.length` contaria um emoji como 2 ou mais.
-  if ([...text].length > max) return `${subject} pode ter no máximo ${max} caracteres.`
-  return null
+  return [...text].length > max ? tooLong : null
 }
