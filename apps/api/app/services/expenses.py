@@ -14,14 +14,14 @@ from sqlalchemy.orm import Session, selectinload
 from app.db import use_single_snapshot
 from app.errors import ExpenseChangedError, ExpenseNotFoundError, NotInGroupError
 from app.models import Expense, ExpenseShare, Participant
-from app.services.groups import get_group
-from app.services.participants import list_participants
+from app.services.access import GroupAccess
+from app.services.participants import participants_of
 from app.services.split import split_evenly
 
 
 def create_expense(
     session: Session,
-    group_id: uuid.UUID,
+    access: GroupAccess,
     *,
     description: str,
     amount_cents: int,
@@ -32,12 +32,13 @@ def create_expense(
 
     Sem `split_between_ids`, divide com todos os participantes que o grupo tem agora.
     """
-    participants = list_participants(session, group_id)  # 404; na ordem de inclusão
+    access.find(session)
+    participants = participants_of(session, access.group_id)  # na ordem de inclusão
     _check_members(participants, paid_by_id, split_between_ids)
 
     chosen = _ids(participants) if split_between_ids is None else set(split_between_ids)
     expense = Expense(
-        group_id=group_id,
+        group_id=access.group_id,
         paid_by_id=paid_by_id,
         description=description,
         amount_cents=amount_cents,
@@ -50,7 +51,7 @@ def create_expense(
 
 def update_expense(
     session: Session,
-    group_id: uuid.UUID,
+    access: GroupAccess,
     expense_id: uuid.UUID,
     *,
     description: str,
@@ -64,8 +65,8 @@ def update_expense(
     Sem `split_between_ids`, a divisão continua com as mesmas pessoas: quem entrou depois no
     grupo não entra sozinho.
     """
-    expense = _lock_expense(session, group_id, expense_id)
-    participants = list_participants(session, group_id)
+    expense = _lock_expense(session, access, expense_id)
+    participants = participants_of(session, access.group_id)
     _check_members(participants, paid_by_id, split_between_ids)
     _check_version(expense, version)
 
@@ -88,23 +89,23 @@ def update_expense(
 
 
 def delete_expense(
-    session: Session, group_id: uuid.UUID, expense_id: uuid.UUID, *, version: int
+    session: Session, access: GroupAccess, expense_id: uuid.UUID, *, version: int
 ) -> None:
     """Apaga as partes e a despesa na mesma transação."""
-    expense = _lock_expense(session, group_id, expense_id)
+    expense = _lock_expense(session, access, expense_id)
     _check_version(expense, version)
     session.delete(expense)  # a cascata do relacionamento apaga as partes primeiro
     session.commit()
 
 
-def list_expenses(session: Session, group_id: uuid.UUID) -> Sequence[Expense]:
+def list_expenses(session: Session, access: GroupAccess) -> Sequence[Expense]:
     """Da mais nova para a mais antiga; empate por `id`. As partes vêm junto."""
     # Totais e partes vêm em consultas separadas: precisam ser da mesma versão.
     use_single_snapshot(session)
-    get_group(session, group_id)
+    access.find(session)
     query = _with_shares(
         select(Expense)
-        .where(Expense.group_id == group_id)
+        .where(Expense.group_id == access.group_id)
         .order_by(Expense.created_at.desc(), Expense.id)
     )
     return session.scalars(query).all()
@@ -114,16 +115,16 @@ def _with_shares(query: Select) -> Select:
     return query.options(selectinload(Expense.share_rows).joinedload(ExpenseShare.participant))
 
 
-def _lock_expense(session: Session, group_id: uuid.UUID, expense_id: uuid.UUID) -> Expense:
+def _lock_expense(session: Session, access: GroupAccess, expense_id: uuid.UUID) -> Expense:
     """Busca a despesa do grupo e bloqueia a linha até o fim da transação.
 
     Quem chega depois espera aqui e então vê o resultado de quem chegou antes: a versão nova,
     ou nenhuma linha, se a despesa foi excluída.
     """
-    get_group(session, group_id)
+    access.find(session)
     query = _with_shares(
         select(Expense)
-        .where(Expense.id == expense_id, Expense.group_id == group_id)
+        .where(Expense.id == expense_id, Expense.group_id == access.group_id)
         .with_for_update()
     )
     expense = session.scalar(query)

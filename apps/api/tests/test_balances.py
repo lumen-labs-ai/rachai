@@ -47,6 +47,7 @@ def transfer(debtor: str, creditor: str, amount: int) -> dict:
 
 
 def count_selects(action: Callable[[], object]) -> list[str]:
+    """As consultas feitas pela ação. A primeira é a conferência da sessão."""
     statements: list[str] = []
 
     def record(connection, cursor, statement, *args) -> None:
@@ -207,7 +208,10 @@ def test_totals_may_exceed_the_limit_of_one_expense(
 
 def test_always_uses_four_queries(client: TestClient, group_id: str) -> None:
     def measure() -> int:
-        return len(count_selects(lambda: balances(client, group_id)))
+        session_check, *queries = count_selects(lambda: balances(client, group_id))
+        assert "JOIN sessions" in session_check
+        assert not any("sessions" in query for query in queries)
+        return len(queries)
 
     without_participants = measure()
     people = add_participants(client, group_id, "A", "B", "C")

@@ -3,9 +3,10 @@
 Sistema para dividir contas entre amigos.
 
 > **Estado atual:** a API cria e lista grupos, participantes e despesas divididas em
-> partes iguais, edita e exclui despesas e calcula os saldos. Não há login: use somente
-> neste computador ou em rede de confiança, com dados fictícios
-> ([ADR 0003](docs/adr/0003-sem-login.md)).
+> partes iguais, edita e exclui despesas e calcula os saldos. Ela exige uma conta, e cada
+> grupo só aparece para o dono e os membros. O acesso é por HTTP: use somente neste
+> computador ou em rede de confiança, com contas e dados fictícios
+> ([ADR 0008](docs/adr/0008-autenticacao-com-sessao.md)).
 
 ## Stack
 
@@ -41,6 +42,21 @@ Os valores padrão já funcionam em desenvolvimento. Para mudar algum, copie
 `.env.example` para `.env` e edite a cópia, que não é versionada.
 
 Para parar, use `Ctrl+C` e depois `docker compose down`.
+
+### Contas e grupos anteriores ao login
+
+Crie uma conta pela tela ou por `POST /auth/register`. Grupos criados antes do login ficam
+sem dono: nada é apagado, mas ninguém os vê. Quem administra o computador pode atribuí-los
+a uma conta já cadastrada, com os serviços no ar:
+
+```bash
+docker compose exec api python -m app.assign_groups --email conta@exemplo.com
+```
+
+O comando torna a conta dona de todos os grupos sem dono (ou de um só, com `--group-id`),
+não altera grupo que já tem dono e não apaga nada. Ele é executado somente à mão; sobre os
+dados do dono do projeto, só com a aprovação dele
+([detalhes](docs/api.md#grupos-anteriores-ao-login)).
 
 ### Web com dados simulados
 

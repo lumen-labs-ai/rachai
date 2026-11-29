@@ -5,7 +5,7 @@ apagado nem alterado: a conexão para criar o banco usa o banco `postgres` do se
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import URL, Engine, create_engine, make_url, text
 
 from app.db import get_engine, to_sqlalchemy_url
-from app.main import app
+from app.services.rate_limit import limiter
+from tests.helpers import new_client, register
 
 API_DIR = Path(__file__).resolve().parent.parent
 TEST_SUFFIX = "_test"
@@ -74,14 +75,54 @@ def database(alembic_config: Config) -> Iterator[Engine]:
 @pytest.fixture
 def clean_database(database: Engine) -> Engine:
     with database.begin() as connection:
-        connection.execute(text("TRUNCATE expense_shares, expenses, participants, groups"))
+        connection.execute(
+            text(
+                "TRUNCATE expense_shares, expenses, participants, group_members, groups, "
+                "sessions, users"
+            )
+        )
     return database
+
+
+@pytest.fixture(autouse=True)
+def default_cookie_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vale o padrão da API (`Secure`), mesmo no Compose local, que define `false`."""
+    monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def fresh_limiter() -> Iterator[None]:
+    """A contagem de tentativas fica na memória: cada teste começa do zero."""
+    limiter.clear()
+    yield
+    limiter.clear()
 
 
 @pytest.fixture
 def client(clean_database: Engine) -> Iterator[TestClient]:
-    with TestClient(app) as test_client:
+    """Um navegador com a sessão de uma conta recém-criada."""
+    with new_client() as test_client:
+        register(test_client)
         yield test_client
+
+
+@pytest.fixture
+def anonymous(clean_database: Engine) -> Iterator[TestClient]:
+    """Um navegador sem sessão."""
+    with new_client() as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def sign_up(clean_database: Engine) -> Callable[[str], TestClient]:
+    """Cria outra conta e devolve um navegador com a sessão dela."""
+
+    def create(email: str) -> TestClient:
+        other = new_client()
+        register(other, email)
+        return other
+
+    return create
 
 
 @pytest.fixture

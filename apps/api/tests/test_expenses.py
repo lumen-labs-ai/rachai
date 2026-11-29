@@ -548,7 +548,7 @@ def test_list_does_not_query_once_per_expense(
     for _ in range(5):
         post(client, group_id, body(people[0]))
 
-    assert count_queries() == with_one == 3  # grupo, despesas e partes
+    assert count_queries() == with_one == 4  # sessão, grupo, despesas e partes
 
 
 def test_list_reads_a_single_snapshot_of_the_database(
