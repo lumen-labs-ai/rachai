@@ -85,6 +85,12 @@ def clean_database(database: Engine) -> Engine:
 
 
 @pytest.fixture(autouse=True)
+def default_cookie_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vale o padrão da API (`Secure`), mesmo no Compose local, que define `false`."""
+    monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def fresh_limiter() -> Iterator[None]:
     """A contagem de tentativas fica na memória: cada teste começa do zero."""
     limiter.clear()
