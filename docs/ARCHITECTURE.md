@@ -323,7 +323,8 @@ da implementação, para backend e frontend trabalharem em paralelo.
   são versionados.
 - Variáveis com prefixo `VITE_` vão para o navegador: nunca guarde segredo nelas.
 - `SESSION_COOKIE_SECURE` (previsto): padrão `true`; o Docker Compose local define
-  `false`, porque usa HTTP.
+  `false`, porque usa HTTP, e o
+  [modo celular herda o valor](api.md#modo-celular).
 
 ## Segurança
 
