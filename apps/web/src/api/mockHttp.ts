@@ -1,5 +1,5 @@
 // Peças comuns da API simulada: armazenamento, respostas e leitura do corpo.
-import type { Expense, FieldError, Group, Member, Participant, User } from './types'
+import type { Expense, FieldError, Group, Member, Participant, Payment, User } from './types'
 
 export const MOCK_STORAGE_KEY = 'rachai-mock-v1'
 
@@ -10,10 +10,11 @@ export interface Database {
   /** Faz o papel do cookie `HttpOnly` da sessão, que só existe com a API real. */
   session: { user_id: string; expires_at: number } | null
   /** O papel da conta (`role`) não é do grupo: vem de `members`. */
-  groups: Omit<Group, 'role'>[]
+  groups: (Omit<Group, 'role'> & { deleted_at?: string })[]
   members: (Omit<Member, 'email'> & { group_id: string })[]
   participants: Participant[]
   expenses: Expense[]
+  payments: Payment[]
 }
 
 export function load(storage: MockStorage): Database {
@@ -27,6 +28,7 @@ export function load(storage: MockStorage): Database {
     members: [],
     participants: [],
     expenses: [],
+    payments: [],
     ...data,
   }
   db.expenses = db.expenses.map((expense) => ({ ...expense, version: expense.version ?? 1 }))
@@ -59,6 +61,7 @@ export function timestamp(db: Database): string {
     ...db.members,
     ...db.participants,
     ...db.expenses,
+    ...db.payments,
   ]
   const last = records.reduce((max, item) => Math.max(max, Date.parse(item.created_at)), 0)
   return new Date(Math.max(Date.now(), last + 1)).toISOString()

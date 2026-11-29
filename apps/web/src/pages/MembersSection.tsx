@@ -4,6 +4,7 @@ import { errorMessage, hasCode, mayHaveBeenSaved } from '../api/errors'
 import { useGroupCache, useGroups, useMembers, useRemoveMember } from '../api/queries'
 import { useSession } from '../api/session'
 import type { Member } from '../api/types'
+import { useConfirmations } from '../components/confirmation'
 import { ConfirmPanel } from '../components/ConfirmPanel'
 import { MemberForm } from '../components/MemberForm'
 import { QueryList } from '../components/QueryList'
@@ -20,8 +21,11 @@ export function MembersSection() {
   const removeMember = useRemoveMember(groupId)
   const cache = useGroupCache(groupId)
   const navigate = useNavigate()
-  // Uma confirmação por vez.
-  const [confirming, setConfirming] = useState<Member | null>(null)
+  // Uma confirmação por vez no grupo.
+  const [target, setTarget] = useState<Member | null>(null)
+  const confirmations = useConfirmations()
+  const keyOf = (member: Member) => `member:${member.user_id}`
+  const confirming = target && confirmations.current === keyOf(target) ? target : null
   const [panelError, setPanelError] = useState<string | null>(null)
   // Aviso que continua na tela depois que a confirmação fecha.
   const [notice, setNotice] = useState<{ message: string; failed: boolean } | null>(null)
@@ -36,15 +40,21 @@ export function MembersSection() {
   const owner = myRole === 'owner'
   const busy = removeMember.isPending
 
+  function close() {
+    if (target) confirmations.close(keyOf(target))
+    setTarget(null)
+  }
+
   function open(member: Member) {
     setNotice(null)
     setPanelError(null)
     removeMember.reset()
-    setConfirming(member)
+    setTarget(member)
+    confirmations.open(keyOf(member))
   }
 
   function finish(message: string, failed = false) {
-    setConfirming(null)
+    close()
     setNotice({ message, failed })
   }
 
@@ -104,7 +114,7 @@ export function MembersSection() {
       pending={busy}
       error={panelError}
       onConfirm={() => confirm(confirming)}
-      onCancel={() => setConfirming(null)}
+      onCancel={close}
     />
   )
 
@@ -150,7 +160,7 @@ export function MembersSection() {
                       <button
                         type="button"
                         onClick={() => open(member)}
-                        disabled={busy}
+                        disabled={confirmations.busy}
                         aria-label={`Remover ${member.email}`}
                         className={styles.dangerOutlineButton}
                       >
@@ -168,7 +178,7 @@ export function MembersSection() {
           <button
             type="button"
             onClick={() => open(members.data!.find((member) => member.user_id === me?.id)!)}
-            disabled={busy}
+            disabled={confirmations.busy}
             className={styles.dangerOutlineButton}
           >
             Sair do grupo

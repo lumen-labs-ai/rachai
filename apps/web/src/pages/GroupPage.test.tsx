@@ -8,7 +8,8 @@ const list = () => screen.findByRole('list', { name: /Participantes/ })
 const names = async () =>
   within(await list())
     .getAllByRole('listitem')
-    .map((item) => item.textContent)
+    // Só o nome: o dono também vê os botões de cada pessoa.
+    .map((item) => item.querySelector('span')?.textContent ?? item.textContent)
 
 const UNKNOWN_ID = '3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10'
 const isParticipants = (url: string) => url.endsWith('/participants')

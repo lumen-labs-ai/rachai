@@ -31,10 +31,11 @@ function Arrival() {
       </p>
     )
   }
-  if (arrival?.notice === 'left') {
+  if (arrival?.notice === 'left' || arrival?.notice === 'deleted') {
+    const name = arrival.name ? ` “${arrival.name}”` : ''
     return (
       <p role="status" className="rounded-lg border border-emerald-700 bg-emerald-50 p-3 text-sm font-medium wrap-anywhere text-emerald-900">
-        Você saiu do grupo{arrival.name ? ` “${arrival.name}”` : ''}.
+        {arrival.notice === 'left' ? `Você saiu do grupo${name}.` : `Grupo${name} excluído.`}
       </p>
     )
   }

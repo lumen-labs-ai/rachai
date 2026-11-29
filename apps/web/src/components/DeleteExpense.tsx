@@ -3,6 +3,7 @@ import { errorMessage } from '../api/errors'
 import { useDeleteExpense, useExpenseList } from '../api/queries'
 import type { Expense } from '../api/types'
 import { formatCents } from '../lib/money'
+import { PaymentsWarning } from './PaymentsWarning'
 import { Recheck } from './Recheck'
 import { styles } from './styles'
 import { Warning } from './Warning'
@@ -114,6 +115,7 @@ export function DeleteExpense({
           onRetry={change.retry}
         />
       )}
+      <PaymentsWarning groupId={groupId} />
       <div className="grid grid-cols-2 gap-2">
         <button
           ref={cancelRef}

@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { API_URL } from '../config'
 import { signInMock } from '../api/mockAccounts'
 import { apiError, memoryStorage, renderApp, stubApi } from '../test/utils'
 
@@ -351,7 +352,7 @@ describe('Sair e fim da sessão', () => {
     await user.click(await screen.findByRole('button', { name: 'Sair' }))
 
     expect(await heading('Entrar')).toBeInTheDocument()
-    expect(api.posts().map(([url]) => url)).toEqual(['http://localhost:8000/auth/logout'])
+    expect(api.posts().map(([url]) => url)).toEqual([`${API_URL}/auth/logout`])
     unmount()
     renderApp()
     expect(await heading('Entrar')).toBeInTheDocument()

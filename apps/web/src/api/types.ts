@@ -70,6 +70,9 @@ export interface Balance {
   participant_id: string
   paid_cents: number
   share_cents: number
+  /** Pagamentos feitos e recebidos, sem os cancelados. */
+  sent_cents: number
+  received_cents: number
   /** Positivo: tem a receber. Negativo: deve. */
   balance_cents: number
 }
@@ -83,6 +86,20 @@ export interface Transfer {
 export interface Balances {
   balances: Balance[]
   transfers: Transfer[]
+}
+
+export interface NewPayment {
+  from_participant_id: string
+  to_participant_id: string
+  amount_cents: number
+}
+
+export interface Payment extends NewPayment {
+  id: string
+  group_id: string
+  created_at: string
+  /** Quando foi desfeito; `null` se vale. */
+  canceled_at: string | null
 }
 
 export interface FieldError {

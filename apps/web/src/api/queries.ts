@@ -1,22 +1,39 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { QueryKey } from '@tanstack/react-query'
+import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import {
   addMember,
   addParticipant,
+  cancelPayment,
   checkHealth,
   createExpense,
   createGroup,
+  createPayment,
   deleteExpense,
+  deleteGroup,
+  deleteParticipant,
   getBalances,
   listExpenses,
   listGroups,
   listMembers,
   listParticipants,
+  listPayments,
   removeMember,
+  renameGroup,
+  renameParticipant,
   updateExpense,
 } from './client'
-import type { Expense, ExpenseChanges, Group, Member, NewExpense, Participant } from './types'
+import type {
+  Balances,
+  Expense,
+  ExpenseChanges,
+  Group,
+  Member,
+  NewExpense,
+  NewPayment,
+  Participant,
+  Payment,
+} from './types'
 
 export const queryKeys = {
   health: ['health'] as const,
@@ -24,6 +41,7 @@ export const queryKeys = {
   /** Começo das chaves de tudo o que é de um grupo. */
   group: (groupId: string) => ['groups', groupId] as const,
   members: (groupId: string) => ['groups', groupId, 'members'] as const,
+  payments: (groupId: string) => ['groups', groupId, 'payments'] as const,
   participants: (groupId: string) => ['groups', groupId, 'participants'] as const,
   expenses: (groupId: string) => ['groups', groupId, 'expenses'] as const,
   balances: (groupId: string) => ['groups', groupId, 'balances'] as const,
@@ -245,4 +263,143 @@ export function useForgetGroup() {
     },
     [queryClient],
   )
+}
+
+export function useRenameGroup(groupId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (name: string) => renameGroup(groupId, name),
+    onSuccess: (renamed) => {
+      queryClient.setQueryData<Group[]>(queryKeys.groups, (list) =>
+        list?.map((item) => (item.id === renamed.id ? renamed : item)),
+      )
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.groups, exact: true })
+    },
+  })
+}
+
+export function useDeleteGroup(groupId: string) {
+  return useMutation({ mutationFn: () => deleteGroup(groupId) })
+}
+
+/** Busca a lista de grupos de novo. Devolve `null` se ela não chegar. */
+export function useReloadGroups() {
+  const queryClient = useQueryClient()
+  return () => reloadList<Group>(queryClient, queryKeys.groups, listGroups)
+}
+
+/** Busca do zero: uma busca iniciada antes poderia devolver dados antigos. */
+async function reloadList<T>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  queryFn: () => Promise<T[]>,
+): Promise<T[] | null> {
+  await queryClient.cancelQueries({ queryKey, exact: true })
+  try {
+    return await queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 })
+  } catch {
+    return null
+  }
+}
+
+export function useRenameParticipant(groupId: string) {
+  const queryClient = useQueryClient()
+  const queryKey = queryKeys.participants(groupId)
+
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      renameParticipant(groupId, id, name),
+    onSuccess: (renamed) => {
+      queryClient.setQueryData<Participant[]>(queryKey, (list) =>
+        list?.map((item) => (item.id === renamed.id ? renamed : item)),
+      )
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey, exact: true })
+    },
+  })
+}
+
+export function useDeleteParticipant(groupId: string) {
+  const queryClient = useQueryClient()
+  const resetBalances = useResetBalances(groupId)
+  const queryKey = queryKeys.participants(groupId)
+
+  return useMutation({
+    mutationFn: (id: string) => deleteParticipant(groupId, id),
+    onSuccess: (_result, id) => {
+      queryClient.setQueryData<Participant[]>(queryKey, (list) =>
+        list?.filter((item) => item.id !== id),
+      )
+    },
+    onSettled: () => {
+      resetBalances()
+      void queryClient.invalidateQueries({ queryKey, exact: true })
+    },
+  })
+}
+
+export function useReloadParticipants(groupId: string) {
+  const queryClient = useQueryClient()
+  return () =>
+    reloadList<Participant>(queryClient, queryKeys.participants(groupId), () =>
+      listParticipants(groupId),
+    )
+}
+
+export function usePayments(groupId: string) {
+  return useQuery({
+    queryKey: queryKeys.payments(groupId),
+    queryFn: () => listPayments(groupId),
+  })
+}
+
+/** Pagamentos e saldos, de novo, mantendo na tela o que já havia. */
+export function usePaymentData(groupId: string) {
+  const queryClient = useQueryClient()
+  const balancesKey = queryKeys.balances(groupId)
+
+  const reloadPayments = () =>
+    reloadList<Payment>(queryClient, queryKeys.payments(groupId), () => listPayments(groupId))
+
+  return {
+    reloadPayments,
+    /** Devolve os pagamentos, ou `null` se eles ou os saldos não chegarem. */
+    async reload(): Promise<Payment[] | null> {
+      await queryClient.cancelQueries({ queryKey: balancesKey, exact: true })
+      try {
+        await queryClient.fetchQuery<Balances>({
+          queryKey: balancesKey,
+          queryFn: () => getBalances(groupId),
+          staleTime: 0,
+        })
+      } catch {
+        return null
+      }
+      return reloadPayments()
+    },
+    refresh() {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.payments(groupId), exact: true })
+      void queryClient.invalidateQueries({ queryKey: balancesKey, exact: true })
+    },
+  }
+}
+
+export function useCreatePayment(groupId: string) {
+  const { refresh } = usePaymentData(groupId)
+  return useMutation({
+    mutationFn: (payment: NewPayment) => createPayment(groupId, payment),
+    onSettled: refresh,
+  })
+}
+
+export function useCancelPayment(groupId: string) {
+  const { refresh } = usePaymentData(groupId)
+  return useMutation({
+    mutationFn: (paymentId: string) => cancelPayment(groupId, paymentId),
+    onSettled: refresh,
+  })
 }

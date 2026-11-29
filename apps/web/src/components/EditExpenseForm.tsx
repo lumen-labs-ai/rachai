@@ -3,6 +3,7 @@ import type { SubmitEvent } from 'react'
 import { useExpenseList, useUpdateExpense } from '../api/queries'
 import type { Expense, Participant } from '../api/types'
 import { ExpenseFields } from './ExpenseFields'
+import { PaymentsWarning } from './PaymentsWarning'
 import { Recheck } from './Recheck'
 import { styles } from './styles'
 import { Warning } from './Warning'
@@ -133,6 +134,7 @@ export function EditExpenseForm({
         />
       )}
 
+      <PaymentsWarning groupId={groupId} />
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button
           type="button"
