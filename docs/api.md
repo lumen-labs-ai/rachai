@@ -22,10 +22,18 @@ aqui antes da implementação.
 | [`GET /groups/{group_id}/members`](#get-groupsgroup_idmembers) | contrato, ainda não implementada |
 | [`POST /groups/{group_id}/members`](#post-groupsgroup_idmembers) | contrato, ainda não implementada |
 | [`DELETE /groups/{group_id}/members/{user_id}`](#delete-groupsgroup_idmembersuser_id) | contrato, ainda não implementada |
+| [`PUT /groups/{group_id}`](#put-groupsgroup_id) | contrato, ainda não implementada |
+| [`DELETE /groups/{group_id}`](#delete-groupsgroup_id) | contrato, ainda não implementada |
+| [`PUT /groups/{group_id}/participants/{participant_id}`](#put-groupsgroup_idparticipantsparticipant_id) | contrato, ainda não implementada |
+| [`DELETE /groups/{group_id}/participants/{participant_id}`](#delete-groupsgroup_idparticipantsparticipant_id) | contrato, ainda não implementada |
+| [`GET /groups/{group_id}/payments`](#get-groupsgroup_idpayments) | contrato, ainda não implementada |
+| [`POST /groups/{group_id}/payments`](#post-groupsgroup_idpayments) | contrato, ainda não implementada |
+| [`POST /groups/{group_id}/payments/{payment_id}/cancel`](#post-groupsgroup_idpaymentspayment_idcancel) | contrato, ainda não implementada |
 
 Também ainda não implementados, nas rotas que já existem: a [sessão](#sessão)
 obrigatória, o [acesso por grupo](#acesso-aos-grupos), o campo `role` do
-[grupo](#group) e a [conferência de origem](#origem-das-requisições).
+[grupo](#group), a [conferência de origem](#origem-das-requisições) e os campos
+`sent_cents` e `received_cents` do [saldo](#balance).
 
 ## Convenções
 
@@ -182,9 +190,6 @@ separadas: adicionar um membro não cria participante.
 | renomear e excluir o grupo | não | sim |
 | editar e excluir participante | não | sim |
 
-As rotas das três últimas linhas ainda serão definidas, no contrato de pagamentos e de
-edição. Os papéis acima valem para elas.
-
 - `GET /groups` traz só os grupos em que a conta é dona ou membro.
 - Grupo que não existe e grupo sem acesso respondem igual: `404` (`group_not_found`). Isso
   vale para todas as rotas abaixo de `/groups/{group_id}`.
@@ -244,6 +249,8 @@ Todo erro tratado pela API tem este corpo:
 | `404` | `user_not_found` | não há conta com o e-mail informado |
 | `404` | `member_not_found` | a conta não é membro do grupo |
 | `404` | `expense_not_found` | a despesa não existe no grupo |
+| `404` | `participant_not_found` | o participante não existe no grupo |
+| `404` | `payment_not_found` | o pagamento não existe no grupo |
 | `404` | `not_found` | a rota não existe |
 | `405` | `method_not_allowed` | método não aceito na rota |
 | `409` | `participant_name_taken` | já há participante com esse nome no grupo |
@@ -251,6 +258,8 @@ Todo erro tratado pela API tem este corpo:
 | `409` | `already_member` | a conta já é dona ou membro do grupo |
 | `409` | `owner_cannot_leave` | o dono não pode sair nem ser removido |
 | `409` | `expense_changed` | a despesa mudou depois da `version` enviada |
+| `409` | `participant_in_use` | o participante está em despesa ou pagamento |
+| `409` | `payment_exceeds_balance` | o pagamento passa do que está em aberto |
 | `413` | `payload_too_large` | [corpo grande demais](#limites-de-tamanho) |
 | `429` | `too_many_attempts` | [limite de tentativas](#limite-de-tentativas) |
 | `500` | `internal_error` | falha inesperada; sem detalhes internos |
@@ -263,7 +272,7 @@ mensagem genérica e permite tentar de novo.
 ### Erros de campo (`400`)
 
 `field` é o nome do campo do corpo ou do parâmetro (`group_id`, `expense_id`, `user_id`,
-`version`), ou `body` quando o problema é o corpo inteiro. Vem no máximo um erro por
+`participant_id`, `payment_id`, `version`), ou `body` quando o problema é o corpo inteiro. Vem no máximo um erro por
 campo; em uma lista, o `field` é o nome da lista, sem posição.
 
 | `fields[].code` | Quando |
@@ -279,6 +288,7 @@ campo; em uma lista, o `field` é o nome da lista, sem posição.
 | `out_of_range` | número fora dos limites |
 | `duplicate` | item repetido em uma lista |
 | `not_in_group` | participante que não existe no grupo |
+| `same_participant` | quem paga e quem recebe são a mesma pessoa |
 
 Ordem de verificação da requisição:
 
@@ -290,7 +300,7 @@ Ordem de verificação da requisição:
 6. o grupo existe e a conta tem acesso (`404`);
 7. papel da conta no grupo (`403`);
 8. limite de tentativas, na adição de membro (`429`);
-9. o item citado existe: despesa, membro ou conta (`404`);
+9. o item citado existe: despesa, participante, pagamento, membro ou conta (`404`);
 10. participantes citados no corpo pertencem ao grupo (`400`, `not_in_group`);
 11. conflito (`409`).
 
@@ -416,7 +426,8 @@ A implementação deve ter um teste para cada exemplo acima.
 ## Regras para despesas
 
 A data da despesa é a da criação; não há campo para informá-la, e editar não a muda.
-Grupos e participantes não podem ser editados nem excluídos.
+Para o grupo e os participantes, veja
+[editar e excluir](#editar-e-excluir-grupos-e-participantes).
 
 ### Descrição
 
@@ -550,36 +561,123 @@ confirmação antes.
 - Sem resposta, recarregue a lista antes de permitir reenviar.
 - Depois de criar, editar ou excluir, recarregue os saldos.
 
+## Editar e excluir grupos e participantes
+
+Somente o [dono](#acesso-aos-grupos). Decisões no
+[ADR 0011](adr/0011-editar-e-excluir-grupos-e-participantes.md).
+
+### Grupo
+
+- Editar muda o nome, com as [regras para nomes](#regras-para-nomes). Não há versão: vale a
+  última mudança.
+- Excluir é uma **exclusão lógica**: o grupo some de `GET /groups` e todas as rotas dele
+  respondem `404` `group_not_found`, para todos, inclusive o dono. Participantes, despesas,
+  pagamentos e membros **ficam guardados no banco**.
+- Pode ser excluído mesmo com dívidas em aberto. Não há rota para desfazer: recuperar
+  exige alterar o banco, com a aprovação do dono do projeto.
+- A tela pede confirmação, mostra o nome do grupo e avisa que ele some para todos.
+
+### Participante
+
+- Editar muda o nome, com as mesmas regras e a mesma unicidade da criação. Trocar só
+  maiúsculas do próprio nome é aceito. `id` e `created_at` não mudam, então a ordem e as
+  partes das despesas ficam iguais.
+- Excluir apaga o participante de forma definitiva, e **só quando ele não está em uso**.
+  Está em uso quem pagou uma despesa, aparece em alguma divisão (mesmo com parte `0`) ou
+  está em um [pagamento](#pagamentos), como quem paga ou recebe, **mesmo desfeito**. Nesses
+  casos, `409` (`participant_in_use`) e nada muda.
+
+| Situação do participante | Excluir |
+| --- | --- |
+| nunca usado | `204` |
+| pagou uma despesa | `409` |
+| está em uma divisão com parte `0` | `409` |
+| sem despesas, só em um pagamento ativo ou desfeito | `409` |
+| só estava em despesas já excluídas ou editadas para tirá-lo, sem pagamentos | `204` |
+
+Quem está em um pagamento não pode mais ser excluído, porque o registro continua guardado.
+
+## Pagamentos
+
+Registram que um participante pagou outro, por fora do Rachaí: nenhum dinheiro é movido
+([ADR 0010](adr/0010-pagamentos.md)). "Marcar como paga" é registrar o pagamento de uma
+[transferência sugerida](#transferências-sugeridas).
+
+- `from_participant_id` pagou `amount_cents` a `to_participant_id`. Os dois são
+  participantes diferentes do grupo. O valor segue as [regras do valor](#valor), de 1 a
+  100000000; dívida maior é registrada em partes.
+- O valor não pode passar do que quem paga **deve** nem do que quem recebe **tem a
+  receber** naquele momento. Passando, `409` (`payment_exceeds_balance`). Pagar parte é
+  aceito, e quem paga não precisa seguir a transferência sugerida.
+- Dois registros ao mesmo tempo são conferidos um depois do outro: o segundo já enxerga o
+  primeiro.
+- **Desfazer** preenche `canceled_at`. O registro continua na lista e deixa de contar nos
+  saldos. Desfazer de novo responde `200` sem mudar nada. Não há como editar um pagamento
+  nem reativar um desfeito: registre outro.
+- Editar ou excluir despesas não altera pagamentos. Os saldos são recalculados, e quem já
+  pagou pode passar a ter a receber.
+
+Exemplos, com saldos A `-584`, B `917` e C `-333`:
+
+| Pagamento | Resultado |
+| --- | --- |
+| A→B `584` | `201`; A fica quite |
+| A→B `300` | `201`; A `-284`, B `617` |
+| A→B `585` | `409`: A deve só `584` |
+| C→B `334` | `409`: C deve só `333` |
+| B→A `1` | `409`: B não deve nada |
+| A→C `100` | `409`: C não tem a receber |
+| A→A `100` | `400`, `same_participant` |
+| A→B `0` | `400`, `out_of_range` |
+
+### Na tela
+
+- Em cada transferência sugerida, "Marcar como paga" abre uma confirmação com o valor, que
+  pode ser reduzido.
+- A lista de pagamentos mostra os desfeitos como tais e oferece "Desfazer", com
+  confirmação, nos demais.
+- Depois de registrar ou desfazer, recarregue pagamentos e saldos. No `409`, recarregue os
+  saldos antes de tentar de novo.
+- Sem resposta, recarregue a lista antes de permitir reenviar: dois pagamentos parciais
+  iguais podem ser aceitos.
+
 ## Saldos
 
-Calculados na leitura, a partir das despesas atuais do grupo; nada é gravado
-([ADR 0005](adr/0005-saldos-e-transferencias.md)). Para cada participante:
+Calculados na leitura, a partir das despesas e dos [pagamentos](#pagamentos) não desfeitos
+do grupo; nenhum saldo é gravado ([ADR 0005](adr/0005-saldos-e-transferencias.md)). Para
+cada participante:
 
 - `paid_cents`: soma dos `amount_cents` das despesas que ele pagou;
 - `share_cents`: soma das partes dele;
-- `balance_cents = paid_cents - share_cents`: positivo, tem a receber; negativo, deve;
-  `0`, está quite.
+- `sent_cents`: soma dos pagamentos que ele fez;
+- `received_cents`: soma dos pagamentos que ele recebeu;
+- `balance_cents = paid_cents - share_cents + sent_cents - received_cents`: positivo, tem
+  a receber; negativo, deve; `0`, está quite.
 
-A soma dos `balance_cents` de um grupo é sempre `0`. Os três campos são inteiros e podem
+A soma dos `balance_cents` de um grupo é sempre `0`. Os campos são inteiros e podem
 passar do limite de uma despesa.
 
 Exemplo: A paga `3000`, divididos por A, B e C. A tem `paid_cents` `3000`, `share_cents`
 `1000` e `balance_cents` `2000`; B e C ficam com `-1000` cada. As transferências são
-B→A `1000` e C→A `1000`.
+B→A `1000` e C→A `1000`. Se B registra o pagamento de `1000` a A, ficam A `1000`, B `0` e
+C `-1000`, e a única transferência é C→A `1000`. Desfeito o pagamento, voltam os saldos
+anteriores.
 
 ### Consultas ao banco
 
-Além da conferência da sessão (uma consulta, encerrada antes), a resposta `200` usa
-sempre **4 consultas** (`SELECT`), com qualquer número de despesas e de participantes,
+Além da conferência da sessão (uma consulta, encerrada antes), a resposta `200` usa sempre
+**6 consultas** (`SELECT`), com qualquer número de despesas, pagamentos e participantes,
 inclusive nenhum:
 
 1. o grupo, já conferindo o acesso da conta;
 2. os participantes, na ordem de inclusão;
-3. a soma de `amount_cents` por pagador;
-4. a soma de `share_cents` por participante, nas despesas do grupo.
+3. a soma de `amount_cents` das despesas por pagador;
+4. a soma de `share_cents` por participante, nas despesas do grupo;
+5. a soma dos pagamentos não desfeitos por quem pagou;
+6. a soma dos pagamentos não desfeitos por quem recebeu.
 
-As somas são feitas no PostgreSQL (`sum` com `GROUP BY`): a API não carrega as despesas
-nem as partes. As quatro consultas leem um único retrato do banco.
+As somas são feitas no PostgreSQL (`sum` com `GROUP BY`): a API não carrega as despesas,
+as partes nem os pagamentos. As consultas leem um único retrato do banco.
 
 ### Transferências sugeridas
 
@@ -607,7 +705,8 @@ Nos exemplos, A, B, C… foram adicionados ao grupo nessa ordem:
 | A `700`, B `300`, C `-500`, D `-500` | C→A `500`, D→B `300`, D→A `200` |
 | A `600`, B `400`, C `-400`, D `-300`, E `-300` | C→A `400`, D→B `300`, E→A `200`, E→B `100` |
 
-Não há como marcar uma dívida como paga: as sugestões só mudam quando as despesas mudam.
+As sugestões mudam quando as despesas mudam e quando um [pagamento](#pagamentos) é
+registrado ou desfeito.
 
 ## Valores em reais na tela
 
@@ -714,7 +813,9 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 | `participant_id` | UUID | participante |
 | `paid_cents` | inteiro | quanto pagou, em centavos |
 | `share_cents` | inteiro | soma das partes dele, em centavos |
-| `balance_cents` | inteiro | `paid_cents - share_cents`; negativo quando deve |
+| `sent_cents` | inteiro | soma dos pagamentos feitos, em centavos |
+| `received_cents` | inteiro | soma dos pagamentos recebidos, em centavos |
+| `balance_cents` | inteiro | `paid_cents - share_cents + sent_cents - received_cents`; negativo quando deve |
 
 ### Transfer
 
@@ -723,6 +824,18 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 | `from_participant_id` | UUID | quem paga |
 | `to_participant_id` | UUID | quem recebe |
 | `amount_cents` | inteiro | valor da transferência, em centavos; ao menos `1` |
+
+### Payment
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | UUID | gerado pela API |
+| `group_id` | UUID | grupo a que pertence |
+| `from_participant_id` | UUID | quem pagou |
+| `to_participant_id` | UUID | quem recebeu |
+| `amount_cents` | inteiro | valor, em centavos |
+| `created_at` | data e hora | gerada pela API |
+| `canceled_at` | data e hora ou `null` | quando foi desfeito; `null` se vale |
 
 ## Rotas
 
@@ -1029,6 +1142,58 @@ Resposta de sucesso: `200`
 
 Não há rota para um grupo só: a tela obtém o nome do grupo nesta lista.
 
+### PUT /groups/{group_id}
+
+Muda o nome do grupo.
+
+- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+
+Requisição
+
+```json
+{ "name": "Viagem de julho" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `group_id` (caminho) | UUID | sim | grupo do dono |
+| `name` | texto | sim | [regras para nomes](#regras-para-nomes), até 80 |
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "name": "Viagem de julho",
+  "created_at": "2026-12-01T14:30:00Z",
+  "role": "owner"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | `group_id`, corpo ou `name` inválido |
+| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+
+### DELETE /groups/{group_id}
+
+[Exclui](#grupo) o grupo, sem apagar os dados.
+
+- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+
+Requisição sem corpo. Resposta de sucesso: `204`. Repetir responde `404`.
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | `group_id` não é um UUID |
+| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `404` | `group_not_found` | o grupo não existe, já foi excluído ou a conta não tem acesso |
+
 ### POST /groups/{group_id}/participants
 
 Adiciona um participante ao grupo, pelo nome.
@@ -1127,6 +1292,73 @@ Erros
 
 Os corpos de `400` e `404` seguem o [formato de erros](#formato-de-erros), como nos
 exemplos acima.
+
+### PUT /groups/{group_id}/participants/{participant_id}
+
+Muda o nome de um participante.
+
+- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+
+Requisição
+
+```json
+{ "name": "Ana Paula" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `group_id` (caminho) | UUID | sim | grupo do dono |
+| `participant_id` (caminho) | UUID | sim | participante do grupo |
+| `name` | texto | sim | [regras para nomes](#regras-para-nomes), até 50; único no grupo |
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+  "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "name": "Ana Paula",
+  "created_at": "2026-12-01T14:31:00Z"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | identificador, corpo ou `name` inválido |
+| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `404` | `participant_not_found` | o participante não existe nesse grupo |
+| `409` | `participant_name_taken` | outro participante já usa o nome |
+
+### DELETE /groups/{group_id}/participants/{participant_id}
+
+Exclui um participante que [não está em uso](#participante).
+
+- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+
+Requisição sem corpo. Resposta de sucesso: `204`.
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | identificador inválido |
+| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `404` | `participant_not_found` | o participante não existe nesse grupo |
+| `409` | `participant_in_use` | está em despesa ou pagamento |
+
+```json
+{
+  "error": {
+    "code": "participant_in_use",
+    "message": "Este participante está em despesas ou pagamentos e não pode ser excluído.",
+    "fields": []
+  }
+}
+```
 
 ### POST /groups/{group_id}/expenses
 
@@ -1398,18 +1630,24 @@ Resposta de sucesso: `200`. Por trazer duas listas, não usa `{"items": [...]}`.
       "participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
       "paid_cents": 1000,
       "share_cents": 1584,
+      "sent_cents": 0,
+      "received_cents": 0,
       "balance_cents": -584
     },
     {
       "participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
       "paid_cents": 2500,
       "share_cents": 1583,
+      "sent_cents": 0,
+      "received_cents": 0,
       "balance_cents": 917
     },
     {
       "participant_id": "e5f1b3a8-7c26-4d90-9b4e-1a8d6c0f2e73",
       "paid_cents": 0,
       "share_cents": 333,
+      "sent_cents": 0,
+      "received_cents": 0,
       "balance_cents": -333
     }
   ],
@@ -1437,6 +1675,135 @@ Erros
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id` não é um UUID |
 | `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+
+### GET /groups/{group_id}/payments
+
+Lista os pagamentos do grupo, inclusive os desfeitos, do mais novo para o mais antigo
+(`created_at` decrescente; empate por `id`).
+
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "items": [
+    {
+      "id": "5e1a9c73-4b28-4f6d-a0c1-8d3b7e2f9a54",
+      "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+      "from_participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+      "to_participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+      "amount_cents": 584,
+      "created_at": "2026-12-01T15:00:00Z",
+      "canceled_at": null
+    }
+  ]
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | `group_id` não é um UUID |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+
+### POST /groups/{group_id}/payments
+
+Registra um [pagamento](#pagamentos) entre dois participantes.
+
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+
+Requisição
+
+```json
+{
+  "from_participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+  "to_participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+  "amount_cents": 584
+}
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `group_id` (caminho) | UUID | sim | grupo da conta |
+| `from_participant_id` | UUID | sim | participante do grupo |
+| `to_participant_id` | UUID | sim | outro participante do grupo |
+| `amount_cents` | inteiro | sim | [valor](#valor), de 1 a 100000000, até o que está em aberto |
+
+`same_participant` vem no campo `to_participant_id`, na conferência de formato.
+Participante de fora do grupo: `not_in_group` no campo correspondente.
+
+Resposta de sucesso: `201`
+
+```json
+{
+  "id": "5e1a9c73-4b28-4f6d-a0c1-8d3b7e2f9a54",
+  "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "from_participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+  "to_participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+  "amount_cents": 584,
+  "created_at": "2026-12-01T15:00:00Z",
+  "canceled_at": null
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | identificador, corpo ou campo inválido; mesma pessoa; participante fora do grupo |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `409` | `payment_exceeds_balance` | passa do que quem paga deve ou do que quem recebe tem a receber |
+
+```json
+{
+  "error": {
+    "code": "payment_exceeds_balance",
+    "message": "O valor passa do que está em aberto entre essas pessoas.",
+    "fields": []
+  }
+}
+```
+
+### POST /groups/{group_id}/payments/{payment_id}/cancel
+
+Desfaz um pagamento.
+
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+
+Requisição sem corpo. Resposta de sucesso: `200`, com o pagamento. Se já estava desfeito,
+nada muda e `canceled_at` continua o mesmo.
+
+```json
+{
+  "id": "5e1a9c73-4b28-4f6d-a0c1-8d3b7e2f9a54",
+  "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "from_participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+  "to_participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+  "amount_cents": 584,
+  "created_at": "2026-12-01T15:00:00Z",
+  "canceled_at": "2026-12-01T15:05:00Z"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | identificador inválido |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `404` | `payment_not_found` | o pagamento não existe nesse grupo |
+
+```json
+{
+  "error": {
+    "code": "payment_not_found",
+    "message": "Pagamento não encontrado.",
+    "fields": []
+  }
+}
+```
 
 <!--
 Modelo para cada rota nova. Copie para a seção "Rotas" e inclua na tabela do início.
