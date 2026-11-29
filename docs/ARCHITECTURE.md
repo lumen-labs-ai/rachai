@@ -2,6 +2,8 @@
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
 técnica, grupos e participantes e despesas com divisão igual (implementadas na API).
+Também define saldos, edição e exclusão de despesas e limites de tamanho, ainda não
+implementados.
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -127,7 +129,8 @@ Classes `Group` e `Participant`; tabelas `groups` e `participants`.
 
 #### Despesas
 
-Criado pela migração `0002`.
+Criado pela migração `0002`. A coluna `version` está prevista para uma migração nova, em
+que as despesas existentes recebem `1`.
 
 ```mermaid
 erDiagram
@@ -142,6 +145,7 @@ erDiagram
     varchar_100 description
     bigint amount_cents
     timestamptz created_at
+    integer version
   }
   expense_shares {
     uuid expense_id PK, FK
@@ -161,6 +165,7 @@ colunas são obrigatórias.
 | `expenses` | `description` | `varchar(100)` | repetição permitida |
 | `expenses` | `amount_cents` | `bigint` | total da despesa |
 | `expenses` | `created_at` | `timestamptz` | padrão `now()` |
+| `expenses` | `version` | `integer` | padrão `1`; sobe a cada edição |
 | `expense_shares` | `expense_id` | `uuid` | referencia `expenses.id` |
 | `expense_shares` | `participant_id` | `uuid` | referencia `participants.id` |
 | `expense_shares` | `share_cents` | `bigint` | parte da pessoa |
@@ -172,14 +177,36 @@ colunas são obrigatórias.
 | `ck_expenses_description_not_empty` | `description <> ''` | proteção além da API |
 | `ck_expenses_amount_cents_range` | `amount_cents BETWEEN 1 AND 100000000` | proteção além da API |
 | `ck_expense_shares_share_cents_not_negative` | `share_cents >= 0` | proteção além da API |
+| `ck_expenses_version_positive` | `version >= 1` | proteção além da API |
 
 - O pagador e as pessoas da divisão pertencerem ao grupo, e a soma das partes ser igual ao
   total, são garantidos pelo serviço, em uma só transação
   ([ADR 0004](adr/0004-despesas-e-divisao.md)).
 - O cálculo da [divisão](api.md#divisão) é uma função sem banco nem HTTP em
   `app/services/`.
-- A lista de despesas carrega as partes sem fazer uma consulta por despesa.
-- Nenhuma chave estrangeira tem `ON DELETE CASCADE`: não há exclusão.
+- A lista de despesas carrega as partes em lotes, nunca com uma consulta por despesa. Com
+  o `selectinload` do SQLAlchemy, é uma consulta de partes a cada 500 despesas.
+- Nenhuma chave estrangeira tem `ON DELETE CASCADE`: a exclusão de uma despesa apaga, no
+  serviço e na mesma transação, as partes e depois a despesa.
+
+#### Concorrência e saldos
+
+Previsto com a edição, a exclusão e os saldos
+([ADR 0005](adr/0005-saldos-e-transferencias.md) e
+[ADR 0006](adr/0006-editar-e-excluir-despesas.md)).
+
+- Editar e excluir, em uma só transação: bloquear a linha da despesa
+  (`SELECT ... FOR UPDATE`), conferir o grupo, os participantes e a `version`, e gravar.
+  Na edição, apague as partes antigas e envie esse comando ao banco (`flush`) antes de
+  inserir as novas, que repetem a chave primária; depois some 1 à `version`.
+- A lista de despesas e os saldos juntam despesas e partes, em mais de uma consulta ou
+  tabela: usam um único retrato do banco, em transação `REPEATABLE READ` definida antes
+  da primeira consulta. Sem isso, uma edição entre duas leituras mostraria o total de
+  uma versão com as partes de outra.
+- O cálculo das [transferências](api.md#transferências-sugeridas) é uma função sem banco
+  nem HTTP em `app/services/`.
+- `sum()` de `bigint` volta do PostgreSQL como `numeric` (`Decimal` no Python): converta
+  para `int`, nunca para `float`.
 
 ## Contrato entre web e API
 
@@ -199,9 +226,13 @@ da implementação, para backend e frontend trabalharem em paralelo.
 - Senhas armazenadas somente com hash próprio para senhas (como Argon2id ou bcrypt). A
   escolha do algoritmo e da forma de autenticação terá ADR próprio.
 - Toda entrada é validada na API, mesmo que a tela já valide.
+- Tamanho da requisição ([ADR 0007](adr/0007-limite-de-tamanho.md), previsto): um
+  middleware recusa o corpo acima do [limite](api.md#limites-de-tamanho) antes de lê-lo,
+  por dentro do CORS para a tela conseguir ler o `413`; os textos têm limite bruto antes
+  de qualquer normalização.
 - Quem acessa um recurso precisa ter permissão sobre ele, verificada na API. **Exceção
   atual:** não há login, e grupos, participantes e despesas ficam abertos a quem alcançar a
-  API. Uso somente local, com dados fictícios ([ADR 0003](adr/0003-sem-login.md)).
+  API, inclusive para editar e excluir despesas. Uso somente local, com dados fictícios ([ADR 0003](adr/0003-sem-login.md)).
 - CORS liberado apenas para as origens configuradas, sem `*` fora do ambiente local.
 - Logs não registram senhas, tokens ou dados pessoais.
 - Segredos do CI ficam no GitHub Secrets.
@@ -228,6 +259,9 @@ registrada em um ADR.
 | [0002](adr/0002-persistencia.md) | Persistência com SQLAlchemy 2, psycopg 3 e Alembic |
 | [0003](adr/0003-sem-login.md) | Grupos sem login, somente para uso local |
 | [0004](adr/0004-despesas-e-divisao.md) | Despesas com partes gravadas e divisão determinística |
+| [0005](adr/0005-saldos-e-transferencias.md) | Saldos calculados na leitura e transferências determinísticas |
+| [0006](adr/0006-editar-e-excluir-despesas.md) | Edição e exclusão de despesas com versão |
+| [0007](adr/0007-limite-de-tamanho.md) | Limite de tamanho do corpo e dos textos |
 
 Para uma decisão nova, crie `docs/adr/NNNN-titulo-curto.md` com número sequencial e as
 seções Status, Contexto, Decisão e Consequências. Um ADR aceito não é reescrito: um novo

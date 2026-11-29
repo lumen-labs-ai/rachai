@@ -12,6 +12,12 @@ aqui antes da implementação.
 | [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants) | implementada |
 | [`POST /groups/{group_id}/expenses`](#post-groupsgroup_idexpenses) | implementada |
 | [`GET /groups/{group_id}/expenses`](#get-groupsgroup_idexpenses) | implementada |
+| [`PUT /groups/{group_id}/expenses/{expense_id}`](#put-groupsgroup_idexpensesexpense_id) | contrato, ainda não implementada |
+| [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | contrato, ainda não implementada |
+| [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | contrato, ainda não implementada |
+
+Também ainda não implementados, nas rotas que já existem: o campo `version` da
+[despesa](#expense) e os [limites de tamanho](#limites-de-tamanho).
 
 ## Convenções
 
@@ -24,15 +30,16 @@ aqui antes da implementação.
   segundo.
 - Listas vêm em `{"items": [...]}`, completas, sem paginação. Lista vazia é
   `{"items": []}`.
-- Campo desconhecido na requisição é erro.
-- CORS: a API aceita `GET` e `POST` das origens em `CORS_ORIGINS`.
+- Campo desconhecido no corpo é erro. Parâmetro de consulta desconhecido é ignorado.
+- CORS: a API aceita `GET`, `POST`, `PUT` e `DELETE` das origens em `CORS_ORIGINS`.
 - Valores monetários são inteiros em centavos, em campos com sufixo `_cents`
   ([ADR 0001](adr/0001-dinheiro-em-centavos.md)). A moeda é sempre o real.
 
 ## Autenticação
 
-Não há. Qualquer pessoa com acesso à API vê e cria grupos, participantes e despesas
-([ADR 0003](adr/0003-sem-login.md)). Use somente em ambiente local, com dados fictícios.
+Não há. Qualquer pessoa com acesso à API vê e cria grupos, participantes e despesas, vê
+os saldos e edita ou exclui despesas ([ADR 0003](adr/0003-sem-login.md)). Use somente em
+ambiente local, com dados fictícios.
 
 ## Formato de erros
 
@@ -62,9 +69,12 @@ Todo erro tratado pela API tem este corpo:
 | --- | --- | --- |
 | `400` | `validation_error` | requisição inválida |
 | `404` | `group_not_found` | o grupo não existe |
+| `404` | `expense_not_found` | a despesa não existe no grupo |
 | `404` | `not_found` | a rota não existe |
 | `405` | `method_not_allowed` | método não aceito na rota |
 | `409` | `participant_name_taken` | já há participante com esse nome no grupo |
+| `409` | `expense_changed` | a despesa mudou depois da `version` enviada |
+| `413` | `payload_too_large` | [corpo grande demais](#limites-de-tamanho) |
 | `500` | `internal_error` | falha inesperada; sem detalhes internos |
 
 O formato vale também para os erros que o FastAPI gera sozinho. Erro de validação, que no
@@ -74,14 +84,14 @@ mensagem genérica e permite tentar de novo.
 
 ### Erros de campo (`400`)
 
-`field` é o nome do campo, `group_id` para o parâmetro do caminho, ou `body` quando o
-problema é o corpo inteiro. Vem no máximo um erro por campo; em uma lista, o `field` é o
-nome da lista, sem posição.
+`field` é o nome do campo do corpo ou do parâmetro (`group_id`, `expense_id`, `version`),
+ou `body` quando o problema é o corpo inteiro. Vem no máximo um erro por campo; em uma
+lista, o `field` é o nome da lista, sem posição.
 
 | `fields[].code` | Quando |
 | --- | --- |
 | `required` | campo obrigatório ou corpo ausente; `null`; texto vazio ou só com espaços; lista vazia |
-| `invalid_type` | tipo errado, como número em `name` ou lista no lugar do objeto |
+| `invalid_type` | tipo errado, como número em `name`, lista no lugar do objeto ou `version` que não é inteiro |
 | `invalid_characters` | caractere de controle, invisível ou não permitido, ou nome sem letra, número, pontuação ou símbolo |
 | `too_long` | acima do limite de caracteres, ou de itens em uma lista |
 | `unknown_field` | campo que a rota não aceita |
@@ -93,25 +103,66 @@ nome da lista, sem posição.
 
 Ordem de verificação da requisição:
 
-1. formato dos campos (`400`);
-2. existência do grupo (`404`);
-3. participantes citados no corpo pertencem ao grupo (`400`, `not_in_group`);
-4. conflito (`409`).
+1. tamanho do corpo (`413`);
+2. formato dos campos e parâmetros (`400`);
+3. existência do grupo e, depois, da despesa (`404`);
+4. participantes citados no corpo pertencem ao grupo (`400`, `not_in_group`);
+5. conflito (`409`).
+
+## Limites de tamanho
+
+### Corpo da requisição
+
+O corpo pode ter até **65.536 bytes** (64 KiB), em qualquer rota. Acima disso a resposta é
+`413`, antes de qualquer outra verificação ([ADR 0007](adr/0007-limite-de-tamanho.md)):
+
+- com `Content-Length` acima do limite, a API responde sem ler o corpo;
+- sem esse cabeçalho (envio em partes), a API conta os bytes e para de ler ao passar do
+  limite.
+
+Um corpo de 65.536 bytes passa por esta conferência; um de 65.537, não. A maior
+requisição normal, com 500 participantes na divisão, fica perto de 20 mil bytes. A API
+pode encerrar a conexão sem receber o restante: o cliente pode ver uma falha de rede no
+lugar do `413`.
+
+```json
+{
+  "error": {
+    "code": "payload_too_large",
+    "message": "A requisição é grande demais.",
+    "fields": []
+  }
+}
+```
+
+### Texto bruto
+
+`name` e `description` podem ter até **1.000** caracteres (code points) do jeito que
+chegam, contando espaços. Acima disso o erro é `too_long`, sem normalizar o texto. É o
+passo 2 das [regras para nomes](#regras-para-nomes).
+
+| Enviado em `name` ou `description` | Resultado |
+| --- | --- |
+| `Ana` e espaços, 1.000 caracteres ao todo | aceito como `Ana` |
+| `Ana` e espaços, 1.001 caracteres ao todo | `400`, `too_long` |
+| 1.001 espaços | `400`, `too_long` |
+| texto de 5 MB | `413`, `payload_too_large` |
 
 ## Regras para nomes
 
 Valem para o `name` de grupo e de participante. A API aplica nesta ordem:
 
 1. O valor precisa ser texto (`invalid_type`).
-2. Normaliza em Unicode NFC.
-3. Remove espaços das pontas e troca cada sequência de espaços em branco (inclusive
+2. Confere o limite do [texto bruto](#texto-bruto) (`too_long`).
+3. Normaliza em Unicode NFC.
+4. Remove espaços das pontas e troca cada sequência de espaços em branco (inclusive
    tabulação e quebra de linha) por um espaço.
-4. Rejeita [caracteres não permitidos](#caracteres-não-permitidos), como os de controle
+5. Rejeita [caracteres não permitidos](#caracteres-não-permitidos), como os de controle
    que restarem e os invisíveis (`invalid_characters`).
-5. Rejeita o resultado vazio (`required`).
-6. Exige ao menos uma letra, número, pontuação ou símbolo, categorias `L`, `N`, `P` ou
+6. Rejeita o resultado vazio (`required`).
+7. Exige ao menos uma letra, número, pontuação ou símbolo, categorias `L`, `N`, `P` ou
    `S` (`invalid_characters`).
-7. Confere o limite, contado em caracteres Unicode (code points): **80** para grupo e
+8. Confere o limite, contado em caracteres Unicode (code points): **80** para grupo e
    **50** para participante (`too_long`).
 
 O nome é salvo e devolvido já normalizado. Na tela, conte com `[...name].length`, porque
@@ -176,8 +227,8 @@ A implementação deve ter um teste para cada exemplo acima.
 
 ## Regras para despesas
 
-A data da despesa é a da criação; não há campo para informá-la. Não há edição, exclusão
-nem login.
+A data da despesa é a da criação; não há campo para informá-la, e editar não a muda. Não
+há login, e grupos e participantes não podem ser editados nem excluídos.
 
 ### Descrição
 
@@ -251,8 +302,110 @@ total. Nos exemplos, A, B, C… foram adicionados ao grupo nessa ordem:
 | `1` | A, B, C | A `1`, B `0`, C `0` |
 | `5000` | A | A `5000` |
 
-As partes são gravadas na criação ([ADR 0004](adr/0004-despesas-e-divisao.md)):
-participante adicionado depois não entra em despesa antiga.
+As partes são gravadas na criação ([ADR 0004](adr/0004-despesas-e-divisao.md)) e
+recalculadas a cada [edição](#editar-e-excluir-despesas): participante adicionado depois
+não entra sozinho em despesa antiga.
+
+## Editar e excluir despesas
+
+Decisões no [ADR 0006](adr/0006-editar-e-excluir-despesas.md).
+
+### Versão
+
+Toda despesa tem `version`: começa em `1` e sobe 1 a cada edição aceita, mesmo que nada
+mude. Para editar ou excluir, envie a `version` que a tela mostrou, um inteiro de **1** a
+**2147483647**. Se a despesa mudou depois disso, a resposta é `409` (`expense_changed`) e
+nada é alterado. Assim, de duas mudanças feitas sobre a mesma versão, só a primeira vale:
+
+| Primeira mudança aceita | Segunda, com a versão antiga | Resposta da segunda |
+| --- | --- | --- |
+| edição | edição ou exclusão | `409`, `expense_changed` |
+| exclusão | edição ou exclusão | `404`, `expense_not_found` |
+
+### Edição
+
+A edição envia `description`, `amount_cents`, `paid_by_id` e `version`, com as mesmas
+regras da criação. `split_between_ids` é opcional e, **diferente da criação**:
+
+- **ausente:** mantém as pessoas que já estão na divisão, quantas forem;
+- **presente:** substitui a divisão, com as regras de
+  [entre quem dividir](#entre-quem-dividir); `null` e `[]` são erro (`required`).
+
+As partes são sempre recalculadas pela regra de [divisão](#divisão), com o novo total.
+Quem entrou no grupo depois da despesa pode passar a pagar ou a dividir, mas só se a
+requisição citar essa pessoa. `id`, `group_id` e `created_at` não mudam, e a despesa fica
+no mesmo lugar da lista.
+
+Exemplos: despesa de `1000` dividida por A, B e C; depois D entra no grupo.
+
+| `amount_cents` | `split_between_ids` | Partes depois da edição |
+| --- | --- | --- |
+| `1000` | ausente | A `334`, B `333`, C `333` |
+| `900` | ausente | A `300`, B `300`, C `300` |
+| `1000` | A, B, C, D | A, B, C e D `250` cada |
+| `1000` | D | D `1000` |
+
+### Exclusão
+
+Apaga a despesa e as partes, de forma definitiva: não há como desfazer. A tela pede
+confirmação antes.
+
+### Na tela
+
+- A edição começa com os valores atuais; o valor pode ser preenchido como o `Intl` o
+  exibe, que a [leitura](#valores-em-reais-na-tela) aceita.
+- Se as pessoas marcadas não mudaram, não envie `split_between_ids`.
+- No `409`, recarregue despesas e saldos, mostre a despesa atual e peça para refazer a
+  edição ou confirmar de novo a exclusão. Nunca reenvie sozinho com a versão nova.
+- No `404` `expense_not_found`, recarregue a lista; em uma exclusão, o resultado desejado
+  já aconteceu.
+- Sem resposta, recarregue a lista antes de permitir reenviar.
+- Depois de criar, editar ou excluir, recarregue os saldos.
+
+## Saldos
+
+Calculados na leitura, a partir das despesas atuais do grupo; nada é gravado
+([ADR 0005](adr/0005-saldos-e-transferencias.md)). Para cada participante:
+
+- `paid_cents`: soma dos `amount_cents` das despesas que ele pagou;
+- `share_cents`: soma das partes dele;
+- `balance_cents = paid_cents - share_cents`: positivo, tem a receber; negativo, deve;
+  `0`, está quite.
+
+A soma dos `balance_cents` de um grupo é sempre `0`. Os três campos são inteiros e podem
+passar do limite de uma despesa.
+
+Exemplo: A paga `3000`, divididos por A, B e C. A tem `paid_cents` `3000`, `share_cents`
+`1000` e `balance_cents` `2000`; B e C ficam com `-1000` cada. As transferências são
+B→A `1000` e C→A `1000`.
+
+### Transferências sugeridas
+
+Dizem quem paga quanto a quem para zerar os saldos:
+
+1. Quem tem o maior valor a pagar transfere para quem tem o maior valor a receber. O
+   `amount_cents` é o menor dos dois valores.
+2. Em empate, de cada lado, vem primeiro quem entrou antes no grupo.
+3. Desconte o valor dos dois e repita até ninguém dever.
+
+A lista sai na ordem em que as transferências são geradas. Os mesmos dados dão sempre a
+mesma lista. Cada transferência tem ao menos 1 centavo, ninguém paga e recebe ao mesmo
+tempo e, com `k` pessoas de saldo diferente de zero, há no máximo `k - 1` transferências.
+O resultado não garante o menor número possível: na última linha da tabela, seriam
+possíveis 3.
+
+Nos exemplos, A, B, C… foram adicionados ao grupo nessa ordem:
+
+| Saldos | Transferências, em ordem |
+| --- | --- |
+| A `0`, B `0` | nenhuma |
+| A `666`, B `-333`, C `-333` | B→A `333`, C→A `333` |
+| A `1000`, B `-400`, C `-600` | C→A `600`, B→A `400` |
+| A `500`, B `500`, C `-500`, D `-500` | C→A `500`, D→B `500` |
+| A `700`, B `300`, C `-500`, D `-500` | C→A `500`, D→B `300`, D→A `200` |
+| A `600`, B `400`, C `-400`, D `-300`, E `-300` | C→A `400`, D→B `300`, E→A `200`, E→B `100` |
+
+Não há como marcar uma dívida como paga: as sugestões só mudam quando as despesas mudam.
 
 ## Valores em reais na tela
 
@@ -325,6 +478,7 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 | `paid_by_id` | UUID | participante que pagou |
 | `shares` | lista de Share | uma por pessoa da divisão, na ordem de inclusão no grupo |
 | `created_at` | data e hora | gerada pela API |
+| `version` | inteiro | começa em 1 e sobe a cada [edição](#versão) |
 
 ### Share
 
@@ -332,6 +486,23 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 | --- | --- | --- |
 | `participant_id` | UUID | pessoa que divide |
 | `share_cents` | inteiro | parte dela, em centavos; pode ser `0` |
+
+### Balance
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `participant_id` | UUID | participante |
+| `paid_cents` | inteiro | quanto pagou, em centavos |
+| `share_cents` | inteiro | soma das partes dele, em centavos |
+| `balance_cents` | inteiro | `paid_cents - share_cents`; negativo quando deve |
+
+### Transfer
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `from_participant_id` | UUID | quem paga |
+| `to_participant_id` | UUID | quem recebe |
+| `amount_cents` | inteiro | valor da transferência, em centavos; ao menos `1` |
 
 ## Rotas
 
@@ -545,12 +716,13 @@ participantes:
     { "participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64", "share_cents": 333 },
     { "participant_id": "e5f1b3a8-7c26-4d90-9b4e-1a8d6c0f2e73", "share_cents": 333 }
   ],
-  "created_at": "2026-12-01T14:32:00Z"
+  "created_at": "2026-12-01T14:32:00Z",
+  "version": 1
 }
 ```
 
-Repetir a requisição lança outra despesa, e não há como excluir: é uma limitação
-conhecida. A tela trava o botão enquanto envia. Se não houver resposta, ela mantém o
+Repetir a requisição lança outra despesa; a repetida pode ser
+[excluída](#exclusão). A tela trava o botão enquanto envia. Se não houver resposta, ela mantém o
 formulário preenchido, recarrega a lista e só então permite reenviar, pedindo para
 conferir se a despesa já entrou.
 
@@ -609,7 +781,8 @@ Resposta de sucesso: `200`
         { "participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35", "share_cents": 1250 },
         { "participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64", "share_cents": 1250 }
       ],
-      "created_at": "2026-12-01T14:33:00Z"
+      "created_at": "2026-12-01T14:33:00Z",
+      "version": 1
     }
   ]
 }
@@ -618,6 +791,180 @@ Resposta de sucesso: `200`
 Os nomes vêm de
 [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants). Se aparecer um
 `id` desconhecido, a tela recarrega os participantes.
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | `group_id` não é um UUID |
+| `404` | `group_not_found` | o grupo não existe |
+
+### PUT /groups/{group_id}/expenses/{expense_id}
+
+Substitui os dados de uma despesa e recalcula as partes.
+
+- Autenticação: não
+
+Requisição, mantendo as mesmas pessoas na divisão:
+
+```json
+{
+  "description": "Mercado do mês",
+  "amount_cents": 1200,
+  "paid_by_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+  "version": 1
+}
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `group_id` (caminho) | UUID | sim | grupo existente |
+| `expense_id` (caminho) | UUID | sim | despesa do grupo |
+| `description` | texto | sim | [descrição](#descrição), até 100 |
+| `amount_cents` | inteiro | sim | [valor](#valor), de 1 a 100000000 |
+| `paid_by_id` | UUID | sim | [participante do grupo](#quem-pagou) |
+| `split_between_ids` | lista de UUID | não | [regras da edição](#edição) |
+| `version` | inteiro | sim | [versão](#versão) atual da despesa |
+
+Resposta de sucesso: `200`, com a despesa atualizada
+
+```json
+{
+  "id": "9a4e6b20-1c5d-4f87-b3a9-0d2e8c6f4a17",
+  "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "description": "Mercado do mês",
+  "amount_cents": 1200,
+  "paid_by_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+  "shares": [
+    { "participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35", "share_cents": 400 },
+    { "participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64", "share_cents": 400 },
+    { "participant_id": "e5f1b3a8-7c26-4d90-9b4e-1a8d6c0f2e73", "share_cents": 400 }
+  ],
+  "created_at": "2026-12-01T14:32:00Z",
+  "version": 2
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | identificador, corpo ou campo inválido; participante fora do grupo |
+| `404` | `group_not_found` | o grupo não existe |
+| `404` | `expense_not_found` | a despesa não existe nesse grupo |
+| `409` | `expense_changed` | a `version` enviada não é a atual |
+
+Corpo do `409`:
+
+```json
+{
+  "error": {
+    "code": "expense_changed",
+    "message": "A despesa foi alterada. Recarregue e tente de novo.",
+    "fields": []
+  }
+}
+```
+
+Não há rota para ler uma despesa só: `GET` neste endereço responde `405`.
+
+### DELETE /groups/{group_id}/expenses/{expense_id}
+
+Exclui uma despesa e as partes dela.
+
+- Autenticação: não
+
+Requisição, sem corpo:
+
+```text
+DELETE /groups/3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10/expenses/9a4e6b20-1c5d-4f87-b3a9-0d2e8c6f4a17?version=2
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `group_id` (caminho) | UUID | sim | grupo existente |
+| `expense_id` (caminho) | UUID | sim | despesa do grupo |
+| `version` (consulta) | inteiro | sim | [versão](#versão) atual da despesa |
+
+| Consulta | Resultado |
+| --- | --- |
+| `?version=2` | aceito |
+| sem `version` | `400`, `required` |
+| `?version=`, `?version=abc` ou `?version=1.5` | `400`, `invalid_type` |
+| `?version=0` ou `?version=2147483648` | `400`, `out_of_range` |
+
+Resposta de sucesso: `204`, sem corpo. A tela não deve tentar ler JSON nessa resposta.
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | identificador ou `version` inválido ou ausente |
+| `404` | `group_not_found` | o grupo não existe |
+| `404` | `expense_not_found` | a despesa não existe nesse grupo, ou já foi excluída |
+| `409` | `expense_changed` | a `version` enviada não é a atual |
+
+Corpo do `404` da despesa:
+
+```json
+{
+  "error": {
+    "code": "expense_not_found",
+    "message": "Despesa não encontrada.",
+    "fields": []
+  }
+}
+```
+
+### GET /groups/{group_id}/balances
+
+Mostra o [saldo](#saldos) de cada participante e as transferências sugeridas.
+
+- Autenticação: não
+
+Resposta de sucesso: `200`. Por trazer duas listas, não usa `{"items": [...]}`.
+`balances` traz todos os participantes do grupo, na ordem de inclusão. Exemplo com duas despesas: `1000`, paga por A e dividida por A, B e C; e
+`2500`, paga por B e dividida por A e B.
+
+```json
+{
+  "balances": [
+    {
+      "participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+      "paid_cents": 1000,
+      "share_cents": 1584,
+      "balance_cents": -584
+    },
+    {
+      "participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+      "paid_cents": 2500,
+      "share_cents": 1583,
+      "balance_cents": 917
+    },
+    {
+      "participant_id": "e5f1b3a8-7c26-4d90-9b4e-1a8d6c0f2e73",
+      "paid_cents": 0,
+      "share_cents": 333,
+      "balance_cents": -333
+    }
+  ],
+  "transfers": [
+    {
+      "from_participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
+      "to_participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+      "amount_cents": 584
+    },
+    {
+      "from_participant_id": "e5f1b3a8-7c26-4d90-9b4e-1a8d6c0f2e73",
+      "to_participant_id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+      "amount_cents": 333
+    }
+  ]
+}
+```
+
+Grupo sem participantes: as duas listas vazias. Grupo sem despesas: saldos `0` e
+`transfers` vazia.
 
 Erros
 
