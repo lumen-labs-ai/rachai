@@ -10,8 +10,8 @@ aqui antes da implementação.
 | [`GET /groups`](#get-groups) | implementada |
 | [`POST /groups/{group_id}/participants`](#post-groupsgroup_idparticipants) | implementada |
 | [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants) | implementada |
-| [`POST /groups/{group_id}/expenses`](#post-groupsgroup_idexpenses) | contrato, ainda não implementada |
-| [`GET /groups/{group_id}/expenses`](#get-groupsgroup_idexpenses) | contrato, ainda não implementada |
+| [`POST /groups/{group_id}/expenses`](#post-groupsgroup_idexpenses) | implementada |
+| [`GET /groups/{group_id}/expenses`](#get-groupsgroup_idexpenses) | implementada |
 
 ## Convenções
 

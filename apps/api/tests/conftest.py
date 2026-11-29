@@ -74,7 +74,7 @@ def database(alembic_config: Config) -> Iterator[Engine]:
 @pytest.fixture
 def clean_database(database: Engine) -> Engine:
     with database.begin() as connection:
-        connection.execute(text("TRUNCATE participants, groups"))
+        connection.execute(text("TRUNCATE expense_shares, expenses, participants, groups"))
     return database
 
 
