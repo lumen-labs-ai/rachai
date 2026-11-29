@@ -25,9 +25,12 @@ docker compose up --build
 Use para abrir o Rachaí no celular, na mesma rede Wi-Fi. Ele é **desligado por padrão** e
 só liga quando você pede.
 
-> **Aviso:** com o modo celular ligado, **qualquer pessoa na mesma rede acessa** o web e a
-> API, **sem login**. Use só em rede de confiança e só com dados fictícios. O PostgreSQL
-> continua só no computador, mesmo com o modo celular ligado.
+> **Aviso:** com o modo celular ligado, **qualquer pessoa na mesma rede alcança a tela de
+> entrar e a API**. O acesso é por **HTTP, sem criptografia**: senha e cookie de sessão
+> trafegam legíveis na rede, e quem os captura entra na conta. Use só em rede de confiança,
+> **só com contas e dados fictícios**, com senha que não é usada em nenhum outro lugar, e
+> desligue ao terminar. O PostgreSQL continua só no computador, mesmo com o modo celular
+> ligado. Veja [ADR 0008](../docs/adr/0008-autenticacao-com-sessao.md).
 
 ### Ligar pelo script (recomendado)
 
@@ -45,6 +48,10 @@ powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -PR 12 -ModoCelul
 
 Ao terminar, o script mostra o endereço para abrir no celular, por exemplo
 `http://192.168.0.10:5173`.
+
+Abra também **neste computador pelo IP**, e não por `localhost`. Com a API no IP, o cookie de
+sessão só vale quando a tela e a API estão no mesmo endereço: pelo `localhost`, o login não
+funciona. O script mostra os endereços com o IP quando o modo celular está ligado.
 
 ### Ligar direto com o Docker Compose
 
@@ -163,6 +170,11 @@ powershell -ExecutionPolicy Bypass -File .\infra\testar-pr.ps1 -Desligar -Apagar
 Se algum passo falhar, o script para na hora. Não roda os comandos seguintes.
 
 ### Segredos
+
+O login não pede segredo novo: a sessão é um token aleatório guardado no banco (só o hash),
+sem chave de assinatura. A senha fica só como hash Argon2id. Por isso `SESSION_COOKIE_SECURE`
+é a única variável de sessão: `false` no compose (padrão local e modo celular, ambos em HTTP) e
+`true` só quando houver HTTPS.
 
 O script não tem segredos. Se a variável de ambiente `GITHUB_TOKEN` estiver definida,
 ele a usa só para consultar a API do GitHub (evita o limite de requisições sem login).
