@@ -2,8 +2,8 @@
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
 técnica, grupos e participantes, despesas com divisão igual, edição, exclusão, saldos e
-limites de tamanho (implementados na API). Também define login e acesso por grupo, ainda
-não implementados.
+limites de tamanho (implementados na API). Também define login, acesso por grupo,
+pagamentos e edição e exclusão de grupos e participantes, ainda não implementados.
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -125,7 +125,8 @@ Classes `Group` e `Participant`; tabelas `groups` e `participants`.
   do PostgreSQL; teste com nomes acentuados (`JOÃO` e `joão`).
 - A normalização do nome ([regras](api.md#regras-para-nomes)) acontece na API, antes de
   salvar.
-- Não há exclusão: a chave estrangeira não tem `ON DELETE CASCADE`.
+- Nenhuma chave estrangeira tem `ON DELETE CASCADE`. A
+  [exclusão de grupo e de participante](#pagamentos-e-exclusões) é prevista pelo contrato.
 
 #### Despesas
 
@@ -204,8 +205,8 @@ Usado pela edição, pela exclusão e pelos saldos
   resposta usa um único retrato do banco, em transação `REPEATABLE READ` definida antes
   da primeira consulta. Sem isso, uma edição entre duas leituras misturaria o total de
   uma versão com as partes de outra.
-- Os saldos usam sempre [4 consultas](api.md#consultas-ao-banco), com as somas feitas no
-  PostgreSQL, sem carregar despesas nem partes.
+- Os saldos usam um [número fixo de consultas](api.md#consultas-ao-banco), com as somas
+  feitas no PostgreSQL, sem carregar despesas, partes nem pagamentos.
 - O cálculo das [transferências](api.md#transferências-sugeridas) é uma função sem banco
   nem HTTP em `app/services/`.
 - `sum()` de `bigint` volta do PostgreSQL como `numeric` (`Decimal` no Python): converta
@@ -262,6 +263,53 @@ Classes `User`, `Session` (use um nome que não confunda com a sessão do SQLAlc
 - A conferência da sessão usa uma transação própria, encerrada antes das consultas da rota:
   o [retrato único](#concorrência-e-saldos) precisa ser definido antes da primeira consulta.
 - Sessões vencidas da conta são apagadas no login.
+
+#### Pagamentos e exclusões
+
+Previsto para uma migração nova, depois da de contas, que só acrescenta
+([ADR 0010](adr/0010-pagamentos.md) e
+[ADR 0011](adr/0011-editar-e-excluir-grupos-e-participantes.md)).
+
+```mermaid
+erDiagram
+  groups ||--o{ payments : tem
+  participants ||--o{ payments : paga
+  participants ||--o{ payments : recebe
+  payments {
+    uuid id PK
+    uuid group_id FK
+    uuid from_participant_id FK
+    uuid to_participant_id FK
+    bigint amount_cents
+    timestamptz created_at
+    timestamptz canceled_at
+  }
+```
+
+Classe `Payment`; tabela `payments`. Todas as colunas são obrigatórias, menos
+`canceled_at`. A tabela `groups` ganha `deleted_at`, `timestamptz` opcional.
+
+| Índice ou restrição | Definição | Motivo |
+| --- | --- | --- |
+| `ix_payments_group_id_created_at` | `(group_id, created_at)` | lista os pagamentos do grupo |
+| `ck_payments_amount_cents_range` | `amount_cents BETWEEN 1 AND 100000000` | proteção além da API |
+| `ck_payments_different_participants` | `from_participant_id <> to_participant_id` | proteção além da API |
+
+- Grupo com `deleted_at` é tratado como inexistente no mesmo lugar que confere o
+  [acesso](#contas-sessões-e-acesso).
+- Toda escrita dentro de um grupo começa **bloqueando a linha do grupo** e conferindo que
+  ele não foi excluído, antes de ler o que vai conferir:
+
+| Operação | Bloqueio |
+| --- | --- |
+| adicionar e editar participante; lançar, editar e excluir despesa; desfazer pagamento; adicionar e remover membro | `FOR SHARE` |
+| registrar pagamento; excluir participante; editar e excluir grupo | `FOR NO KEY UPDATE` |
+
+- A ordem é sempre grupo e depois despesa. Escolha o bloqueio certo logo na primeira vez:
+  pegar o compartilhado e depois pedir o exclusivo causa impasse (*deadlock*).
+- Assim, o limite do pagamento é conferido sem que outra escrita mude os saldos no meio, e
+  um participante não é excluído enquanto uma despesa passa a citá-lo.
+- Leituras não bloqueiam.
 
 ## Contrato entre web e API
 
@@ -329,6 +377,8 @@ registrada em um ADR.
 | [0007](adr/0007-limite-de-tamanho.md) | Limite de tamanho do corpo e dos textos |
 | [0008](adr/0008-autenticacao-com-sessao.md) | Login com e-mail, senha e sessão em cookie (substitui o 0003 no que trata de login) |
 | [0009](adr/0009-acesso-por-grupo.md) | Acesso por grupo, com dono e membros |
+| [0010](adr/0010-pagamentos.md) | Pagamentos registrados, limitados ao que está em aberto e desfeitos sem apagar |
+| [0011](adr/0011-editar-e-excluir-grupos-e-participantes.md) | Exclusão lógica de grupo e exclusão de participante sem uso |
 
 Para uma decisão nova, crie `docs/adr/NNNN-titulo-curto.md` com número sequencial e as
 seções Status, Contexto, Decisão e Consequências. Um ADR aceito não é reescrito: um novo
