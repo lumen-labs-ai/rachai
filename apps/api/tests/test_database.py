@@ -1,13 +1,18 @@
 """Migrações, persistência e leitura de `DATABASE_URL`."""
 
+import uuid
+
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, text
+from sqlalchemy.exc import IntegrityError
 
 from app.db import database_url, get_engine, to_sqlalchemy_url
 from app.main import app
+
+TABLES = {"groups", "participants", "expenses", "expense_shares"}
 
 
 def test_uses_psycopg_driver() -> None:
@@ -58,18 +63,129 @@ def test_migration_creates_the_documented_schema(database: Engine) -> None:
     assert not foreign_key["options"].get("ondelete")
 
 
+def test_migration_creates_the_expense_tables(database: Engine) -> None:
+    inspector = inspect(database)
+    columns = {
+        table: {
+            column["name"]: (str(column["type"]), column["nullable"])
+            for column in inspector.get_columns(table)
+        }
+        for table in ("expenses", "expense_shares")
+    }
+    assert columns == {
+        "expenses": {
+            "id": ("UUID", False),
+            "group_id": ("UUID", False),
+            "paid_by_id": ("UUID", False),
+            "description": ("VARCHAR(100)", False),
+            "amount_cents": ("BIGINT", False),
+            "created_at": ("TIMESTAMP", False),
+        },
+        "expense_shares": {
+            "expense_id": ("UUID", False),
+            "participant_id": ("UUID", False),
+            "share_cents": ("BIGINT", False),
+        },
+    }
+    assert inspector.get_pk_constraint("expense_shares")["constrained_columns"] == [
+        "expense_id",
+        "participant_id",
+    ]
+    foreign_keys = {
+        (table, key["constrained_columns"][0], key["referred_table"])
+        for table in columns
+        for key in inspector.get_foreign_keys(table)
+        if not key["options"].get("ondelete")
+    }
+    assert foreign_keys == {
+        ("expenses", "group_id", "groups"),
+        ("expenses", "paid_by_id", "participants"),
+        ("expense_shares", "expense_id", "expenses"),
+        ("expense_shares", "participant_id", "participants"),
+    }
+    indexes = {i["name"]: i["column_names"] for i in inspector.get_indexes("expenses")}
+    assert indexes == {"ix_expenses_group_id_created_at": ["group_id", "created_at"]}
+    checks = {
+        check["name"] for table in columns for check in inspector.get_check_constraints(table)
+    }
+    assert checks == {
+        "ck_expenses_description_not_empty",
+        "ck_expenses_amount_cents_range",
+        "ck_expense_shares_share_cents_not_negative",
+    }
+
+
+@pytest.mark.parametrize(
+    ("description", "amount", "share", "constraint"),
+    [
+        ("", 1, 1, "ck_expenses_description_not_empty"),
+        ("x", 0, 0, "ck_expenses_amount_cents_range"),
+        ("x", 100_000_001, 1, "ck_expenses_amount_cents_range"),
+        ("x", 1, -1, "ck_expense_shares_share_cents_not_negative"),
+    ],
+)
+def test_database_refuses_invalid_expense(
+    client: TestClient,
+    clean_database: Engine,
+    group_id: str,
+    description: str,
+    amount: int,
+    share: int,
+    constraint: str,
+) -> None:
+    person = client.post(f"/groups/{group_id}/participants", json={"name": "Ana"}).json()["id"]
+    values = {"group": group_id, "person": person, "description": description}
+    values |= {"id": uuid.uuid4(), "amount": amount, "share": share}
+
+    with pytest.raises(IntegrityError, match=constraint):
+        with clean_database.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO expenses (id, group_id, paid_by_id, description, amount_cents) "
+                    "VALUES (:id, :group, :person, :description, :amount)"
+                ),
+                values,
+            )
+            connection.execute(
+                text("INSERT INTO expense_shares VALUES (:id, :person, :share)"), values
+            )
+
+
+def test_new_migration_keeps_existing_data(client: TestClient, alembic_config: Config) -> None:
+    group = client.post("/groups", json={"name": "Antes"}).json()
+    participant = client.post(f"/groups/{group['id']}/participants", json={"name": "Ana"}).json()
+
+    # Volta ao esquema anterior, com dados, e aplica a migração das despesas por cima.
+    get_engine().dispose()
+    command.downgrade(alembic_config, "0001")
+    try:
+        assert "expenses" not in inspect(get_engine()).get_table_names()
+    finally:
+        command.upgrade(alembic_config, "head")
+
+    assert client.get("/groups").json() == {"items": [group]}
+    participants = client.get(f"/groups/{group['id']}/participants").json()
+    assert participants == {"items": [participant]}
+    assert client.get(f"/groups/{group['id']}/expenses").json() == {"items": []}
+
+
 def test_migration_can_be_reverted_and_reapplied(alembic_config: Config, database: Engine) -> None:
     command.downgrade(alembic_config, "base")
     try:
-        assert not {"groups", "participants"} & set(inspect(database).get_table_names())
+        assert not TABLES & set(inspect(database).get_table_names())
     finally:
         command.upgrade(alembic_config, "head")
-    assert {"groups", "participants"} <= set(inspect(database).get_table_names())
+    assert TABLES <= set(inspect(database).get_table_names())
 
 
 def test_data_survives_an_api_restart(client: TestClient, alembic_config: Config) -> None:
     group = client.post("/groups", json={"name": "Fica salvo"}).json()
     participant = client.post(f"/groups/{group['id']}/participants", json={"name": "Ana"}).json()
+
+    expense = client.post(
+        f"/groups/{group['id']}/expenses",
+        json={"description": "Mercado", "amount_cents": 1000, "paid_by_id": participant["id"]},
+    ).json()
 
     # Como em um reinício: conexões fechadas, migração rodada de novo e aplicação nova.
     get_engine().dispose()
@@ -79,4 +195,6 @@ def test_data_survives_an_api_restart(client: TestClient, alembic_config: Config
     with TestClient(app) as restarted:
         assert restarted.get("/groups").json() == {"items": [group]}
         participants = restarted.get(f"/groups/{group['id']}/participants").json()
+        expenses = restarted.get(f"/groups/{group['id']}/expenses").json()
     assert participants == {"items": [participant]}
+    assert expenses == {"items": [expense]}

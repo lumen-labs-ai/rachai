@@ -58,35 +58,38 @@ def _is_allowed(name: str, index: int) -> bool:
     return not any(start <= ord(char) <= end for start, end in _INVISIBLE_RANGES)
 
 
-def _invalid_characters() -> PydanticCustomError:
-    return PydanticCustomError("invalid_characters", "O nome tem caracteres não permitidos.")
+def normalize_name(value: object, max_length: int, subject: str = "O nome") -> str:
+    """Valida e normaliza um nome, na ordem definida no contrato.
 
+    `subject` é como o campo aparece nas mensagens de erro, com o artigo: a descrição da
+    despesa segue as mesmas regras.
+    """
 
-def _required() -> PydanticCustomError:
-    return PydanticCustomError("required", "Informe o nome.")
+    def invalid_characters() -> PydanticCustomError:
+        return PydanticCustomError(
+            "invalid_characters", f"{subject} tem caracteres não permitidos."
+        )
 
+    def required() -> PydanticCustomError:
+        return PydanticCustomError("required", f"Informe {subject.lower()}.")
 
-def normalize_name(value: object, max_length: int) -> str:
-    """Valida e normaliza um nome, na ordem definida no contrato."""
     if value is None:
-        raise _required()
+        raise required()
     if not isinstance(value, str):
-        raise PydanticCustomError("invalid_type", "O nome precisa ser um texto.")
+        raise PydanticCustomError("invalid_type", f"{subject} precisa ser um texto.")
 
     name = unicodedata.normalize("NFC", value)
     # Depois da troca, só pode sobrar o espaço comum nas pontas.
     name = _WHITESPACE_RUN.sub(" ", name).strip(" ")
 
     if not all(_is_allowed(name, index) for index in range(len(name))):
-        raise _invalid_characters()
+        raise invalid_characters()
     if not name:
-        raise _required()
+        raise required()
     if not any(unicodedata.category(char)[0] in "LNPS" for char in name):
-        raise _invalid_characters()
+        raise invalid_characters()
     if len(name) > max_length:  # `len` conta code points, como o contrato pede
         raise PydanticCustomError(
-            "too_long",
-            "O nome pode ter no máximo {max_length} caracteres.",
-            {"max_length": max_length},
+            "too_long", f"{subject} pode ter no máximo {max_length} caracteres."
         )
     return name
