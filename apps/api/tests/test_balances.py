@@ -34,10 +34,13 @@ def balances(client: TestClient, group_id: str) -> dict:
 
 
 def row(person: str, paid: int, share: int) -> dict:
+    """A linha de quem não fez nem recebeu pagamentos."""
     return {
         "participant_id": person,
         "paid_cents": paid,
         "share_cents": share,
+        "sent_cents": 0,
+        "received_cents": 0,
         "balance_cents": paid - share,
     }
 
@@ -206,7 +209,7 @@ def test_totals_may_exceed_the_limit_of_one_expense(
     assert result["transfers"] == [transfer(b, a, 10_000_000_000)]
 
 
-def test_always_uses_four_queries(client: TestClient, group_id: str) -> None:
+def test_always_uses_six_queries(client: TestClient, group_id: str) -> None:
     def measure() -> int:
         session_check, *queries = count_selects(lambda: balances(client, group_id))
         assert "JOIN sessions" in session_check
@@ -221,7 +224,12 @@ def test_always_uses_four_queries(client: TestClient, group_id: str) -> None:
     for _ in range(20):
         add_expense(client, group_id, people[1], 100)
 
-    assert [without_participants, without_expenses, with_one, measure()] == [4, 4, 4, 4]
+    with_many = measure()
+    body = {"from_participant_id": people[0], "to_participant_id": people[1], "amount_cents": 1}
+    assert client.post(f"/groups/{group_id}/payments", json=body).status_code == 201
+
+    counts = [without_participants, without_expenses, with_one, with_many, measure()]
+    assert counts == [6] * 5
 
 
 def test_reading_writes_nothing(client: TestClient, clean_database: Engine, group_id: str) -> None:
@@ -233,7 +241,7 @@ def test_reading_writes_nothing(client: TestClient, clean_database: Engine, grou
         with clean_database.connect() as connection:
             return [
                 connection.execute(text(f"SELECT xmin::text, * FROM {table}")).all()
-                for table in ("groups", "participants", "expenses", "expense_shares")
+                for table in ("groups", "participants", "expenses", "expense_shares", "payments")
             ]
 
     before = row_versions()
@@ -292,6 +300,39 @@ def test_group_id_must_be_uuid(client: TestClient) -> None:
     response = client.get("/groups/abc/balances")
 
     assert_field_errors(response, {"group_id": "invalid_format"})
+
+
+def test_reads_payments_from_the_same_snapshot(
+    client: TestClient, clean_database: Engine, group_id: str
+) -> None:
+    a, b = add_participants(client, group_id, "A", "B")
+    add_expense(client, group_id, a, 1000, [b])
+    changed = []
+
+    def pay_in_between(connection, cursor, statement, *args) -> None:
+        # Depois de somar os pagamentos enviados e antes de somar os recebidos.
+        if "GROUP BY payments.from_participant_id" not in statement or changed:
+            return
+        changed.append(True)
+        with clean_database.begin() as other:
+            other.execute(
+                text(
+                    "INSERT INTO payments (id, group_id, from_participant_id, "
+                    "to_participant_id, amount_cents) VALUES (:id, :group, :b, :a, 1000)"
+                ),
+                {"id": uuid.uuid4(), "group": group_id, "a": a, "b": b},
+            )
+
+    event.listen(get_engine(), "after_cursor_execute", pay_in_between)
+    try:
+        during = balances(client, group_id)
+    finally:
+        event.remove(get_engine(), "after_cursor_execute", pay_in_between)
+
+    assert changed
+    assert during["balances"] == [row(a, 1000, 0), row(b, 0, 1000)]
+    after = balances(client, group_id)
+    assert [item["balance_cents"] for item in after["balances"]] == [0, 0]
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])

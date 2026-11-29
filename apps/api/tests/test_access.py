@@ -26,6 +26,9 @@ class World:
     member_id: str
     owner_id: str
     participant: str
+    unused: str
+    receiver: str
+    payment: str
     expense: dict
 
     def snapshot(self) -> list:
@@ -34,7 +37,7 @@ class World:
             self.owner.get("/groups").json(),
             *(
                 self.owner.get(f"{base}/{part}").json()
-                for part in ("members", "participants", "expenses", "balances")
+                for part in ("members", "participants", "expenses", "balances", "payments")
             ),
         ]
 
@@ -45,9 +48,19 @@ def world(client: TestClient, sign_up, group_id: str) -> World:
     outsider = sign_up("caio@exemplo.com")
     added = client.post(f"/groups/{group_id}/members", json={"email": "bia@exemplo.com"})
     assert added.status_code == 201
-    (participant,) = add_participants(client, group_id, "Ana")
-    body = {"description": "Mercado", "amount_cents": 100, "paid_by_id": participant}
+    participant, receiver, unused = add_participants(client, group_id, "Ana", "Bia", "Livre")
+    body = {
+        "description": "Mercado",
+        "amount_cents": 100,
+        "paid_by_id": receiver,
+        "split_between_ids": [participant],
+    }
     expense = client.post(f"/groups/{group_id}/expenses", json=body).json()
+    paid = client.post(
+        f"/groups/{group_id}/payments",
+        json={"from_participant_id": participant, "to_participant_id": receiver, "amount_cents": 1},
+    )
+    assert paid.status_code == 201
     return World(
         owner=client,
         member=member,
@@ -56,6 +69,9 @@ def world(client: TestClient, sign_up, group_id: str) -> World:
         member_id=added.json()["user_id"],
         owner_id=client.get("/auth/me").json()["id"],
         participant=participant,
+        unused=unused,
+        receiver=receiver,
+        payment=paid.json()["id"],
         expense=expense,
     )
 
@@ -65,7 +81,20 @@ def group_requests(world: World, group: str) -> dict[tuple[str, str], dict]:
     expense = {"description": "Nova", "amount_cents": 1, "paid_by_id": world.participant}
     base = "/groups/{group_id}"
     one_expense = base + "/expenses/{expense_id}"
+    payment = {
+        "from_participant_id": world.participant,
+        "to_participant_id": world.receiver,
+        "amount_cents": 1,
+    }
+    one_participant = base + "/participants/{participant_id}"
     return {
+        ("put", base): {"json": {"name": "Invadido"}},
+        ("delete", base): {},
+        ("put", one_participant): {"json": {"name": "Invadido"}},
+        ("delete", one_participant): {},
+        ("get", base + "/payments"): {},
+        ("post", base + "/payments"): {"json": payment},
+        ("post", base + "/payments/{payment_id}/cancel"): {},
         ("get", base + "/members"): {},
         ("post", base + "/members"): {"json": {"email": "caio@exemplo.com"}},
         ("delete", base + "/members/{user_id}"): {"user_id": world.member_id},
@@ -86,6 +115,8 @@ def send(client: TestClient, world: World, group: str, route: tuple[str, str], o
         group_id=group,
         expense_id=world.expense["id"],
         user_id=options.pop("user_id", world.member_id),
+        participant_id=world.unused,
+        payment_id=world.payment,
     )
     return client.request(method.upper(), path, **options)
 
@@ -159,8 +190,17 @@ def test_owner_and_member_can_use_the_group(world: World, role: str) -> None:
     base = f"/groups/{world.group}"
     body = {"description": "Nova", "amount_cents": 10, "paid_by_id": world.participant}
 
-    for part in ("members", "participants", "expenses", "balances"):
+    for part in ("members", "participants", "expenses", "balances", "payments"):
         assert client.get(f"{base}/{part}").status_code == 200, part
+    payment = {
+        "from_participant_id": world.participant,
+        "to_participant_id": world.receiver,
+        "amount_cents": 1,
+    }
+    registered = client.post(f"{base}/payments", json=payment)
+    assert registered.status_code == 201
+    undone = client.post(f"{base}/payments/{registered.json()['id']}/cancel")
+    assert undone.status_code == 200
     assert client.post(f"{base}/participants", json={"name": "Duda"}).status_code == 201
     created = client.post(f"{base}/expenses", json=body)
     assert created.status_code == 201
@@ -180,6 +220,36 @@ def test_member_cannot_manage_members(world: World) -> None:
     assert added.json()["error"]["message"] == "Só o dono do grupo pode fazer isso."
     assert_error(removed, 403, "owner_required")
     assert world.snapshot() == before
+
+
+OWNER_ONLY = {
+    ("put", "/groups/{group_id}"),
+    ("delete", "/groups/{group_id}"),
+    ("put", "/groups/{group_id}/participants/{participant_id}"),
+    ("delete", "/groups/{group_id}/participants/{participant_id}"),
+    ("post", "/groups/{group_id}/members"),
+}
+
+
+@pytest.mark.parametrize("route", sorted(OWNER_ONLY))
+def test_owner_only_routes_refuse_members(world: World, route: tuple[str, str]) -> None:
+    before = world.snapshot()
+    options = group_requests(world, world.group)[route]
+
+    response = send(world.member, world, world.group, route, options)
+
+    assert_error(response, 403, "owner_required")
+    assert world.snapshot() == before
+
+
+def test_a_deleted_group_answers_404_on_every_route_to_everyone(world: World) -> None:
+    assert world.owner.delete(f"/groups/{world.group}").status_code == 204
+
+    for browser in (world.owner, world.member, world.outsider):
+        assert browser.get("/groups").json() == {"items": []}
+        for route, options in group_requests(world, world.group).items():
+            response = send(browser, world, world.group, route, options)
+            assert_error(response, 404, "group_not_found")
 
 
 def test_a_removed_member_loses_access_at_once(world: World) -> None:
@@ -202,7 +272,11 @@ def protected_routes() -> list[tuple[str, str]]:
 @pytest.mark.parametrize(("method", "template"), protected_routes())
 def test_every_other_route_needs_a_session(world: World, method: str, template: str) -> None:
     path = template.format(
-        group_id=world.group, expense_id=world.expense["id"], user_id=world.member_id
+        group_id=world.group,
+        expense_id=world.expense["id"],
+        user_id=world.member_id,
+        participant_id=world.unused,
+        payment_id=world.payment,
     )
     before = world.snapshot()
 
@@ -214,7 +288,7 @@ def test_every_other_route_needs_a_session(world: World, method: str, template: 
 
 def test_the_public_routes_are_the_documented_ones() -> None:
     assert PUBLIC <= api_routes()
-    assert len(protected_routes()) == 13
+    assert len(protected_routes()) == 20
 
 
 @pytest.mark.parametrize(

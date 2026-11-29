@@ -7,6 +7,8 @@ class BalanceRead(ResponseModel):
     participant_id: uuid.UUID
     paid_cents: int
     share_cents: int
+    sent_cents: int
+    received_cents: int
     balance_cents: int
 
 

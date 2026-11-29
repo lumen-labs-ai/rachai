@@ -35,7 +35,7 @@ def assign_ownerless_groups(session: Session, email: str, group_id: uuid.UUID | 
         raise AssignmentError("Não há grupo com o identificador informado.")
 
     has_owner = exists().where(GroupMember.group_id == Group.id, GroupMember.role == OWNER)
-    query = select(Group.id).where(~has_owner).with_for_update()
+    query = select(Group.id).where(~has_owner, Group.deleted_at.is_(None)).with_for_update()
     if group_id is not None:
         query = query.where(Group.id == group_id)
     ownerless = session.scalars(query).all()

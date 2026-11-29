@@ -3,8 +3,9 @@
 Sistema para dividir contas entre amigos.
 
 > **Estado atual:** a API cria e lista grupos, participantes e despesas divididas em
-> partes iguais, edita e exclui despesas e calcula os saldos. Ela exige uma conta, e cada
-> grupo só aparece para o dono e os membros. O acesso é por HTTP: use somente neste
+> partes iguais, edita e exclui despesas, calcula os saldos, registra pagamentos e deixa o
+> dono renomear e excluir grupos e participantes. Ela exige uma conta, e cada grupo só
+> aparece para o dono e os membros. O acesso é por HTTP: use somente neste
 > computador ou em rede de confiança, com contas e dados fictícios
 > ([ADR 0008](docs/adr/0008-autenticacao-com-sessao.md)).
 

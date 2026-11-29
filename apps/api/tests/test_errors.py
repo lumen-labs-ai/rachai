@@ -19,7 +19,7 @@ WEB_ORIGIN = "http://localhost:5173"
 client = TestClient(app)
 
 
-@pytest.mark.parametrize("path", ["/nada", "/groups/", "/groups/abc", "/groups//participants"])
+@pytest.mark.parametrize("path", ["/nada", "/groups/", "/groups/abc/nada", "/groups//participants"])
 def test_unknown_route(path: str) -> None:
     assert_error(client.get(path), 404, "not_found")
 
@@ -127,6 +127,7 @@ def test_docs_show_400_instead_of_422() -> None:
     }
     group = "/groups/{group_id}"
     expense = group + "/expenses/{expense_id}"
+    participant = group + "/participants/{participant_id}"
     assert responses == {
         ("/auth/register", "post"): {"201", "400", "403", "409", "413", "429"},
         ("/auth/login", "post"): {"200", "400", "401", "403", "413", "429"},
@@ -144,6 +145,13 @@ def test_docs_show_400_instead_of_422() -> None:
         (group + "/balances", "get"): {"200", "400", "401", "404"},
         (expense, "put"): {"200", "400", "401", "403", "404", "409", "413"},
         (expense, "delete"): {"204", "400", "401", "403", "404", "409"},
+        (group, "put"): {"200", "400", "401", "403", "404", "413"},
+        (group, "delete"): {"204", "400", "401", "403", "404"},
+        (participant, "put"): {"200", "400", "401", "403", "404", "409", "413"},
+        (participant, "delete"): {"204", "400", "401", "403", "404", "409"},
+        (group + "/payments", "get"): {"200", "400", "401", "404"},
+        (group + "/payments", "post"): {"201", "400", "401", "403", "404", "409", "413"},
+        (group + "/payments/{payment_id}/cancel", "post"): {"200", "400", "401", "403", "404"},
         ("/health", "get"): {"200"},
     }
     assert "ErrorResponse" in schema["components"]["schemas"]

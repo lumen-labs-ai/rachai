@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.db import use_single_snapshot
 from app.errors import ExpenseChangedError, ExpenseNotFoundError, NotInGroupError
 from app.models import Expense, ExpenseShare, Participant
-from app.services.access import GroupAccess
+from app.services.access import GroupAccess, GroupLock
 from app.services.participants import participants_of
 from app.services.split import split_evenly
 
@@ -32,7 +32,7 @@ def create_expense(
 
     Sem `split_between_ids`, divide com todos os participantes que o grupo tem agora.
     """
-    access.find(session)
+    access.find(session, GroupLock.SHARED)
     participants = participants_of(session, access.group_id)  # na ordem de inclusão
     _check_members(participants, paid_by_id, split_between_ids)
 
@@ -118,10 +118,12 @@ def _with_shares(query: Select) -> Select:
 def _lock_expense(session: Session, access: GroupAccess, expense_id: uuid.UUID) -> Expense:
     """Busca a despesa do grupo e bloqueia a linha até o fim da transação.
 
+    A ordem é sempre grupo e depois despesa.
+
     Quem chega depois espera aqui e então vê o resultado de quem chegou antes: a versão nova,
     ou nenhuma linha, se a despesa foi excluída.
     """
-    access.find(session)
+    access.find(session, GroupLock.SHARED)
     query = _with_shares(
         select(Expense)
         .where(Expense.id == expense_id, Expense.group_id == access.group_id)
