@@ -226,7 +226,7 @@ def test_split_limit_applies_to_the_list_not_to_the_group(
 @pytest.mark.parametrize(
     ("sent", "saved"),
     [
-        ("  Jantar \t\n  de   sábado ", "Jantar de sábado"),
+        ("  Jantar \t\n  de   sa\u0301bado ", "Jantar de sábado"),
         ("a" * 100, "a" * 100),
         ("\U0001f355" * 100, "\U0001f355" * 100),
     ],
@@ -266,9 +266,9 @@ def test_accepts_amount(client: TestClient, group_id: str, people: list[str], am
         ("description", 10, "invalid_type"),
         ("description", ["Mercado"], "invalid_type"),
         ("description", "a" * 101, "too_long"),
-        ("description", "Mercado​", "invalid_characters"),
+        ("description", "Mercado\u200b", "invalid_characters"),
         ("description", "Mercado\x00", "invalid_characters"),
-        ("description", "́", "invalid_characters"),
+        ("description", "\u0301", "invalid_characters"),
         ("amount_cents", 0, "out_of_range"),
         ("amount_cents", -100, "out_of_range"),
         ("amount_cents", 100_000_001, "out_of_range"),
