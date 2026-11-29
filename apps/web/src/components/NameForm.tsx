@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { ApiError, errorMessage } from '../api/errors'
-import { nameError } from '../lib/names'
+import { textError } from '../lib/names'
 import { styles } from './styles'
 
 interface NameFormProps {
@@ -61,7 +61,7 @@ export function NameForm({
 
     setSuccess('')
     mutation.reset()
-    const error = nameError(value, maxChars, requiredMessage)
+    const error = textError(value, maxChars, requiredMessage)
     setLocalError(error)
     inputRef.current?.focus()
     if (error) return

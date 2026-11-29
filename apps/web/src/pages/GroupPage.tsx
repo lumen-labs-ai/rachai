@@ -1,24 +1,24 @@
-import { useParams } from 'react-router'
+import { NavLink, Outlet, useMatch, useParams } from 'react-router'
 import { isGroupNotFound } from '../api/errors'
-import { useAddParticipant, useGroups, useParticipants } from '../api/queries'
+import { useGroups, useParticipants } from '../api/queries'
 import { BackLink } from '../components/BackLink'
-import { NameForm } from '../components/NameForm'
-import { QueryList } from '../components/QueryList'
-import { PARTICIPANT_NAME_MAX } from '../lib/names'
+import { styles } from '../components/styles'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
+import type { GroupContext } from './groupContext'
 
 function GroupDetails({ groupId }: { groupId: string }) {
   // Não há rota para um grupo só: o nome vem da lista de grupos.
   const groups = useGroups()
+  // As duas seções usam os participantes, e é por eles que se sabe se o grupo existe.
   const participants = useParticipants(groupId)
-  const addParticipant = useAddParticipant(groupId)
+  const onExpenses = useMatch('/grupos/:groupId/despesas') !== null
 
-  const notFound = isGroupNotFound(participants.error) || isGroupNotFound(addParticipant.error)
+  const notFound = isGroupNotFound(participants.error)
   const name = groups.data?.find((group) => group.id === groupId)?.name
   const title = notFound
     ? 'Grupo não encontrado'
     : (name ?? (groups.isFetching ? 'Carregando grupo…' : 'Grupo'))
-  useDocumentTitle(title)
+  useDocumentTitle(onExpenses && !notFound ? `Despesas · ${title}` : title)
 
   if (notFound) {
     return (
@@ -37,45 +37,23 @@ function GroupDetails({ groupId }: { groupId: string }) {
         <h1 className="text-2xl font-bold wrap-anywhere">{title}</h1>
       </div>
 
-      <NameForm
-        label="Nome do participante"
-        submitLabel="Adicionar"
-        pendingLabel="Adicionando…"
-        requiredMessage="Digite o nome do participante."
-        maxChars={PARTICIPANT_NAME_MAX}
-        successMessage={(added) => `“${added}” entrou no grupo.`}
-        mutation={addParticipant}
-      />
+      <nav aria-label="Seções do grupo" className="grid grid-cols-2 gap-2">
+        <NavLink to="." end className={styles.tab}>
+          Participantes
+        </NavLink>
+        <NavLink to="despesas" className={styles.tab}>
+          Despesas
+        </NavLink>
+      </nav>
 
-      <section aria-labelledby="participants-title" className="flex flex-col gap-3">
-        <h2 id="participants-title" className="text-lg font-semibold">
-          Participantes{participants.data ? ` (${participants.data.length})` : ''}
-        </h2>
-        <QueryList
-          query={participants}
-          loadingMessage="Carregando participantes…"
-          emptyMessage="Ninguém no grupo ainda. Adicione a primeira pessoa pelo campo acima."
-        >
-          {(items) => (
-            <ul
-              aria-labelledby="participants-title"
-              className="divide-y divide-slate-200 rounded-lg border border-slate-300 bg-white"
-            >
-              {items.map((participant) => (
-                <li key={participant.id} className="px-4 py-3 wrap-anywhere">
-                  {participant.name}
-                </li>
-              ))}
-            </ul>
-          )}
-        </QueryList>
-      </section>
+      <Outlet context={{ groupId } satisfies GroupContext} />
     </div>
   )
 }
 
 export function GroupPage() {
-  const { groupId = '' } = useParams()
-  // `key`: ao trocar de grupo, o formulário e os erros começam do zero.
+  // A API devolve os identificadores em minúsculas.
+  const groupId = (useParams().groupId ?? '').toLowerCase()
+  // `key`: ao trocar de grupo, os formulários e os erros começam do zero.
   return <GroupDetails key={groupId} groupId={groupId} />
 }

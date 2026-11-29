@@ -1,8 +1,14 @@
 // API simulada, conforme docs/api.md, para desenvolver sem a API real (`npm run dev:mock`)
 // e para os testes. Os dados ficam no armazenamento do navegador. Ela não reproduz a regra de
-// caracteres não permitidos: quem valida de verdade é a API.
-import { GROUP_NAME_MAX, normalizeName, PARTICIPANT_NAME_MAX } from '../lib/names'
-import type { FieldError, Group, Participant } from './types'
+// caracteres não permitidos nem a recusa de `1250.0`: quem valida de verdade é a API.
+import { AMOUNT_MAX_CENTS } from '../lib/money'
+import {
+  DESCRIPTION_MAX,
+  GROUP_NAME_MAX,
+  normalizeName,
+  PARTICIPANT_NAME_MAX,
+} from '../lib/names'
+import type { Expense, FieldError, Group, Participant, Share } from './types'
 
 export const MOCK_STORAGE_KEY = 'rachai-mock-v1'
 
@@ -11,13 +17,17 @@ type MockStorage = Pick<Storage, 'getItem' | 'setItem'>
 interface Database {
   groups: Group[]
   participants: Participant[]
+  expenses: Expense[]
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const SPLIT_MAX = 500
 
 function load(storage: MockStorage): Database {
   const saved = storage.getItem(MOCK_STORAGE_KEY)
-  return saved ? (JSON.parse(saved) as Database) : { groups: [], participants: [] }
+  const data = saved ? (JSON.parse(saved) as Partial<Database>) : {}
+  // Dados salvos antes das despesas não têm a lista delas.
+  return { groups: [], participants: [], expenses: [], ...data }
 }
 
 // `crypto.randomUUID` não existe em página aberta por http em um endereço de rede, como no
@@ -41,12 +51,22 @@ function failure(status: number, code: string, message: string, fields: FieldErr
   return json(status, { error: { code, message, fields } })
 }
 
-function invalid(field: string, code: string, message: string) {
-  return failure(400, 'validation_error', 'Dados inválidos.', [{ field, code, message }])
+function invalidFields(fields: FieldError[]) {
+  return failure(400, 'validation_error', 'Dados inválidos.', fields)
 }
 
-/** Valida o corpo de um POST. Devolve o nome normalizado ou a resposta de erro. */
-function readName(body: unknown, max: number): string | Response {
+function invalid(field: string, code: string, message: string) {
+  return invalidFields([{ field, code, message }])
+}
+
+const problem = (field: string, code: string, message: string): FieldError => ({
+  field,
+  code,
+  message,
+})
+
+/** Lê o corpo de um POST como objeto, ou devolve a resposta de erro. */
+function readObject(body: unknown): Record<string, unknown> | Response {
   if (typeof body !== 'string') return invalid('body', 'required', 'Envie os dados.')
 
   let data: unknown
@@ -58,20 +78,82 @@ function readName(body: unknown, max: number): string | Response {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return invalid('body', 'invalid_type', 'O corpo precisa ser um objeto.')
   }
+  return data as Record<string, unknown>
+}
 
-  const unknownField = Object.keys(data).find((key) => key !== 'name')
-  if (unknownField) return invalid(unknownField, 'unknown_field', 'Campo não aceito.')
+const unknownFields = (data: object, accepted: string[]) =>
+  Object.keys(data)
+    .filter((key) => !accepted.includes(key))
+    .map((key) => problem(key, 'unknown_field', 'Campo não aceito.'))
 
-  const { name } = data as { name?: unknown }
-  if (name === undefined || name === null) return invalid('name', 'required', 'Informe o nome.')
-  if (typeof name !== 'string') return invalid('name', 'invalid_type', 'O nome precisa ser texto.')
+/** Texto de nome ou descrição: devolve o texto normalizado ou o erro do campo. */
+function checkText(
+  value: unknown,
+  field: string,
+  max: number,
+  subject: string,
+): string | FieldError {
+  if (value === undefined || value === null) return problem(field, 'required', 'Campo obrigatório.')
+  if (typeof value !== 'string') return problem(field, 'invalid_type', 'Precisa ser texto.')
 
-  const normalized = normalizeName(name)
-  if (!normalized) return invalid('name', 'required', 'Informe o nome.')
+  const normalized = normalizeName(value)
+  if (!normalized) return problem(field, 'required', 'Campo obrigatório.')
   if ([...normalized].length > max) {
-    return invalid('name', 'too_long', `O nome pode ter no máximo ${max} caracteres.`)
+    return problem(field, 'too_long', `${subject} pode ter no máximo ${max} caracteres.`)
   }
   return normalized
+}
+
+/** Valida o corpo de um POST de nome. Devolve o nome normalizado ou a resposta de erro. */
+function readName(body: unknown, max: number): string | Response {
+  const data = readObject(body)
+  if (data instanceof Response) return data
+
+  const [unknownField] = unknownFields(data, ['name'])
+  if (unknownField) return invalidFields([unknownField])
+
+  const name = checkText(data.name, 'name', max, 'O nome')
+  return typeof name === 'string' ? name : invalidFields([name])
+}
+
+function checkAmount(value: unknown): number | FieldError {
+  const field = 'amount_cents'
+  if (value === undefined || value === null) return problem(field, 'required', 'Informe o valor.')
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    return problem(field, 'invalid_type', 'O valor precisa ser um inteiro em centavos.')
+  }
+  if (value < 1 || value > AMOUNT_MAX_CENTS) {
+    return problem(field, 'out_of_range', 'O valor precisa ficar entre R$ 0,01 e R$ 1.000.000,00.')
+  }
+  return value
+}
+
+function checkId(value: unknown, field: string): string | FieldError {
+  if (value === undefined || value === null) return problem(field, 'required', 'Campo obrigatório.')
+  if (typeof value !== 'string') return problem(field, 'invalid_type', 'Precisa ser texto.')
+  if (!UUID.test(value)) return problem(field, 'invalid_format', 'Identificador inválido.')
+  return value.toLowerCase()
+}
+
+/** `split_between_ids`, na ordem de conferência do contrato. `undefined`: todos. */
+function checkSplit(value: unknown): string[] | undefined | FieldError {
+  const field = 'split_between_ids'
+  if (value === undefined) return undefined
+  if (value === null) return problem(field, 'required', 'Escolha quem divide.')
+  if (!Array.isArray(value)) return problem(field, 'invalid_type', 'Precisa ser uma lista.')
+  if (value.length === 0) return problem(field, 'required', 'Escolha quem divide.')
+  if (value.length > SPLIT_MAX) {
+    return problem(field, 'too_long', `Escolha no máximo ${SPLIT_MAX} pessoas.`)
+  }
+
+  const ids: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') return problem(field, 'invalid_type', 'Precisa ser texto.')
+    if (!UUID.test(item)) return problem(field, 'invalid_format', 'Identificador inválido.')
+    ids.push(item.toLowerCase())
+  }
+  if (new Set(ids).size < ids.length) return problem(field, 'duplicate', 'Há pessoas repetidas.')
+  return ids
 }
 
 type Created = { created_at: string; id: string }
@@ -82,6 +164,23 @@ const oldestFirst = (a: Created, b: Created) =>
 const newestFirst = (a: Created, b: Created) =>
   b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)
 
+/** Agora, sempre depois do último registro: itens do mesmo milissegundo mantêm a ordem. */
+function timestamp({ groups, participants, expenses }: Database): string {
+  const records: Created[] = [...groups, ...participants, ...expenses]
+  const last = records.reduce((max, item) => Math.max(max, Date.parse(item.created_at)), 0)
+  return new Date(Math.max(Date.now(), last + 1)).toISOString()
+}
+
+/** Divisão igual: o resto vai, um centavo por pessoa, às primeiras na ordem recebida. */
+function splitShares(total: number, participantIds: string[]): Share[] {
+  const remainder = total % participantIds.length
+  const base = (total - remainder) / participantIds.length
+  return participantIds.map((participant_id, index) => ({
+    participant_id,
+    share_cents: base + (index < remainder ? 1 : 0),
+  }))
+}
+
 export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
   return async function mockFetch(url: string, init: RequestInit = {}): Promise<Response> {
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs))
@@ -91,6 +190,7 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
     const db = load(storage)
     const save = () => storage.setItem(MOCK_STORAGE_KEY, JSON.stringify(db))
     const methodNotAllowed = () => failure(405, 'method_not_allowed', 'Método não aceito.')
+    const groupNotFound = () => failure(404, 'group_not_found', 'Grupo não encontrado.')
 
     if (pathname === '/health') return json(200, { status: 'ok' })
 
@@ -100,45 +200,114 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
 
       const name = readName(init.body, GROUP_NAME_MAX)
       if (name instanceof Response) return name
-      const group: Group = { id: uuid(), name, created_at: new Date().toISOString() }
+      const group: Group = { id: uuid(), name, created_at: timestamp(db) }
       db.groups.push(group)
       save()
       return json(201, group)
     }
 
-    const match = /^\/groups\/([^/]+)\/participants$/.exec(pathname)
+    const match = /^\/groups\/([^/]+)\/(participants|expenses)$/.exec(pathname)
     if (!match) return failure(404, 'not_found', 'Rota não encontrada.')
     if (method !== 'GET' && method !== 'POST') return methodNotAllowed()
 
-    // Ordem do contrato: validação (400), existência (404), conflito (409).
-    const groupId = match[1]
-    if (!UUID.test(groupId)) {
+    // Ordem do contrato: formato (400), existência (404), pertencimento (400), conflito (409).
+    if (!UUID.test(match[1])) {
       return invalid('group_id', 'invalid_format', 'Identificador de grupo inválido.')
     }
-    const name = method === 'POST' ? readName(init.body, PARTICIPANT_NAME_MAX) : ''
-    if (name instanceof Response) return name
-    if (!db.groups.some((group) => group.id === groupId)) {
-      return failure(404, 'group_not_found', 'Grupo não encontrado.')
+    const groupId = match[1].toLowerCase()
+    const exists = db.groups.some((group) => group.id === groupId)
+    const members = db.participants.filter((item) => item.group_id === groupId).sort(oldestFirst)
+
+    if (match[2] === 'participants') {
+      const name = method === 'POST' ? readName(init.body, PARTICIPANT_NAME_MAX) : ''
+      if (name instanceof Response) return name
+      if (!exists) return groupNotFound()
+      if (method === 'GET') return json(200, { items: members })
+
+      if (members.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+        return failure(
+          409,
+          'participant_name_taken',
+          'Já existe um participante com esse nome no grupo.',
+        )
+      }
+      const participant: Participant = {
+        id: uuid(),
+        group_id: groupId,
+        name,
+        created_at: timestamp(db),
+      }
+      db.participants.push(participant)
+      save()
+      return json(201, participant)
     }
 
-    const members = db.participants.filter((item) => item.group_id === groupId)
-    if (method === 'GET') return json(200, { items: members.sort(oldestFirst) })
+    if (method === 'GET') {
+      if (!exists) return groupNotFound()
+      const items = db.expenses.filter((item) => item.group_id === groupId).sort(newestFirst)
+      return json(200, { items })
+    }
 
-    if (members.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
-      return failure(
-        409,
-        'participant_name_taken',
-        'Já existe um participante com esse nome no grupo.',
+    const data = readObject(init.body)
+    if (data instanceof Response) return data
+
+    const description = checkText(data.description, 'description', DESCRIPTION_MAX, 'A descrição')
+    const amount = checkAmount(data.amount_cents)
+    const payer = checkId(data.paid_by_id, 'paid_by_id')
+    const split = checkSplit(data.split_between_ids)
+    const unknown = unknownFields(data, [
+      'description',
+      'amount_cents',
+      'paid_by_id',
+      'split_between_ids',
+    ])
+    if (
+      unknown.length > 0 ||
+      typeof description !== 'string' ||
+      typeof amount !== 'number' ||
+      typeof payer !== 'string' ||
+      (split !== undefined && !Array.isArray(split))
+    ) {
+      const found = [
+        typeof description === 'string' ? null : description,
+        typeof amount === 'number' ? null : amount,
+        typeof payer === 'string' ? null : payer,
+        split === undefined || Array.isArray(split) ? null : split,
+      ]
+      return invalidFields([...found.filter((item) => item !== null), ...unknown])
+    }
+    if (!exists) return groupNotFound()
+
+    const memberIds = members.map((member) => member.id)
+    const outsiders: FieldError[] = []
+    if (!memberIds.includes(payer)) {
+      outsiders.push(
+        problem('paid_by_id', 'not_in_group', 'Quem pagou precisa ser participante do grupo.'),
       )
     }
-    const participant: Participant = {
+    if (split?.some((id) => !memberIds.includes(id))) {
+      outsiders.push(
+        problem('split_between_ids', 'not_in_group', 'Escolha somente participantes do grupo.'),
+      )
+    }
+    // Grupo sem participantes cai aqui: o pagador não pertence a ele.
+    if (outsiders.length > 0) return invalidFields(outsiders)
+
+    const expense: Expense = {
       id: uuid(),
       group_id: groupId,
-      name,
-      created_at: new Date().toISOString(),
+      description,
+      amount_cents: amount,
+      paid_by_id: payer,
+      // A ordem enviada não importa: vale a ordem de inclusão no grupo.
+      shares: splitShares(
+        amount,
+        memberIds.filter((id) => split?.includes(id) ?? true),
+      ),
+      created_at: timestamp(db),
     }
-    db.participants.push(participant)
+    db.expenses.push(expense)
     save()
-    return json(201, participant)
+    return json(201, expense)
   }
 }

@@ -15,7 +15,10 @@ export function memoryStorage() {
   }
 }
 
-type Handler = (url: string, init: RequestInit) => Response | Promise<Response> | undefined
+type Handler = (
+  url: string,
+  init: RequestInit,
+) => Response | undefined | Promise<Response | undefined>
 
 /**
  * Instala a API simulada como `fetch`. `intercept` responde no lugar dela quando
@@ -29,17 +32,18 @@ export function stubApi(intercept?: Handler, storage = memoryStorage()) {
   vi.stubGlobal('fetch', fetchMock)
 
   /** Cria dados direto na API simulada, sem contar como chamada da tela. */
-  async function seed<T = { id: string }>(path: string, name: string): Promise<T> {
+  async function post<T = { id: string }>(path: string, body: object): Promise<T> {
     const response = await api(`http://localhost:8000${path}`, {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(body),
     })
     return response.json() as Promise<T>
   }
+  const seed = <T = { id: string },>(path: string, name: string) => post<T>(path, { name })
 
   const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
 
-  return { fetchMock, seed, posts, storage }
+  return { api, fetchMock, post, seed, posts, storage }
 }
 
 export function apiError(status: number, code: string, message: string, fields: object[] = []) {

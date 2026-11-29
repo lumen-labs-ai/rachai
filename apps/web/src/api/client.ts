@@ -1,7 +1,7 @@
 // Único ponto do web que conhece as URLs e o formato das respostas da API.
 import { API_URL } from '../config'
 import { ApiError, GENERIC_ERROR_MESSAGE } from './errors'
-import type { ErrorBody, Group, Participant } from './types'
+import type { ErrorBody, Expense, Group, NewExpense, Participant, Share } from './types'
 
 export const REQUEST_TIMEOUT_MS = 10_000
 
@@ -30,6 +30,24 @@ function isGroup(value: unknown): value is Group {
 
 function isParticipant(value: unknown): value is Participant {
   return hasStrings(value, ['id', 'group_id', 'name', 'created_at'])
+}
+
+function isShare(value: unknown): value is Share {
+  return (
+    isRecord(value) &&
+    typeof value.participant_id === 'string' &&
+    Number.isInteger(value.share_cents)
+  )
+}
+
+function isExpense(value: unknown): value is Expense {
+  return (
+    isRecord(value) &&
+    hasStrings(value, ['id', 'group_id', 'description', 'paid_by_id', 'created_at']) &&
+    Number.isInteger(value.amount_cents) &&
+    Array.isArray(value.shares) &&
+    value.shares.every(isShare)
+  )
 }
 
 function isListOf<T>(isItem: (value: unknown) => value is T) {
@@ -91,7 +109,9 @@ async function request<T>(
   throw new ApiError(response.status, 'unexpected_response', GENERIC_ERROR_MESSAGE)
 }
 
-const participantsPath = (groupId: string) => `/groups/${encodeURIComponent(groupId)}/participants`
+const groupPath = (groupId: string) => `/groups/${encodeURIComponent(groupId)}`
+const participantsPath = (groupId: string) => `${groupPath(groupId)}/participants`
+const expensesPath = (groupId: string) => `${groupPath(groupId)}/expenses`
 
 export async function listGroups(): Promise<Group[]> {
   return (await request('/groups', isListOf(isGroup))).items
@@ -107,6 +127,14 @@ export async function listParticipants(groupId: string): Promise<Participant[]> 
 
 export function addParticipant(groupId: string, name: string): Promise<Participant> {
   return request(participantsPath(groupId), isParticipant, { name })
+}
+
+export async function listExpenses(groupId: string): Promise<Expense[]> {
+  return (await request(expensesPath(groupId), isListOf(isExpense))).items
+}
+
+export function createExpense(groupId: string, expense: NewExpense): Promise<Expense> {
+  return request(expensesPath(groupId), isExpense, expense)
 }
 
 export async function checkHealth(): Promise<true> {
