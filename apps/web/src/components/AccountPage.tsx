@@ -6,7 +6,8 @@ import { useDocumentTitle } from '../lib/useDocumentTitle'
 function HostWarning() {
   const apiHost = new URL(API_URL, window.location.href).hostname
   const { hostname, port } = window.location
-  if (apiHost === hostname) return null
+  // No modo de demonstração não há cookie nem rede.
+  if (apiHost === hostname || import.meta.env.MODE === 'mock') return null
 
   return (
     <p role="alert" className="rounded-lg border border-amber-700 bg-amber-50 p-3 text-sm text-amber-900">
