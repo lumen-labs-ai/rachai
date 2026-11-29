@@ -23,6 +23,15 @@ export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : GENERIC_ERROR_MESSAGE
 }
 
+/**
+ * Sem uma recusa clara (4xx), não dá para saber se o item foi salvo: pode ter faltado
+ * resposta, o servidor falhado no meio ou a resposta vindo fora do formato.
+ */
+export function mayHaveBeenSaved(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status === null) return true
+  return error.status < 400 || error.status >= 500
+}
+
 /** O grupo do endereço não existe, ou o identificador nem é um UUID. */
 export function isGroupNotFound(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false

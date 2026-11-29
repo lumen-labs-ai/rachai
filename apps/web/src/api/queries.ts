@@ -1,12 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryKey } from '@tanstack/react-query'
-import { addParticipant, checkHealth, createGroup, listGroups, listParticipants } from './client'
-import type { Group, Participant } from './types'
+import {
+  addParticipant,
+  checkHealth,
+  createExpense,
+  createGroup,
+  listExpenses,
+  listGroups,
+  listParticipants,
+} from './client'
+import type { Expense, Group, NewExpense, Participant } from './types'
 
 export const queryKeys = {
   health: ['health'] as const,
   groups: ['groups'] as const,
   participants: (groupId: string) => ['groups', groupId, 'participants'] as const,
+  expenses: (groupId: string) => ['groups', groupId, 'expenses'] as const,
 }
 
 export function useHealth() {
@@ -24,10 +33,17 @@ export function useParticipants(groupId: string) {
   })
 }
 
+export function useExpenses(groupId: string) {
+  return useQuery({
+    queryKey: queryKeys.expenses(groupId),
+    queryFn: () => listExpenses(groupId),
+  })
+}
+
 // Coloca o item criado na lista na hora e depois confere com a API.
-function useCreateInList<T extends { id: string }>(
+function useCreateInList<T extends { id: string }, Input = string>(
   queryKey: QueryKey,
-  create: (name: string) => Promise<T>,
+  create: (input: Input) => Promise<T>,
   insert: (list: T[], created: T) => T[],
 ) {
   const queryClient = useQueryClient()
@@ -71,4 +87,30 @@ export function useAddParticipant(groupId: string) {
     (name) => addParticipant(groupId, name),
     (list, created) => [...list, created],
   )
+}
+
+export function useCreateExpense(groupId: string) {
+  // A API lista da despesa mais nova para a mais antiga.
+  return useCreateInList<Expense, NewExpense>(
+    queryKeys.expenses(groupId),
+    (expense) => createExpense(groupId, expense),
+    (list, created) => [created, ...list],
+  )
+}
+
+/** Busca as despesas de novo, do zero. Devolve se a lista chegou. */
+export function useReloadExpenses(groupId: string) {
+  const queryClient = useQueryClient()
+
+  return async () => {
+    const filter = { queryKey: queryKeys.expenses(groupId), exact: true }
+    // Uma busca iniciada antes poderia devolver a lista antiga.
+    await queryClient.cancelQueries(filter)
+    try {
+      await queryClient.refetchQueries(filter, { throwOnError: true })
+      return true
+    } catch {
+      return false
+    }
+  }
 }
