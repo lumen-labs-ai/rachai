@@ -76,6 +76,10 @@ respondem `401` (`not_authenticated`).
   composição. Só espaços é `required`; caractere de controle ou surrogate é
   `invalid_characters`.
 - Guardada somente como hash Argon2id. A API nunca devolve nem registra a senha.
+- O mínimo de 15 é o do
+  [NIST SP 800-63B, seção 3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators),
+  para senha usada como único fator. A mesma seção também exige recusar senhas comuns ou
+  vazadas, por uma lista de bloqueio, o que o Rachaí **ainda não faz**.
 - No login e na adição de membro, o e-mail passa pela mesma limpeza (espaços e
   minúsculas).
 
@@ -111,10 +115,25 @@ A tela e a API precisam ser abertas pelo **mesmo nome de máquina**: `localhost`
 ### Origem das requisições
 
 Além do `SameSite`, toda requisição `POST`, `PUT` ou `DELETE` com o cabeçalho `Origin`
-precisa vir de uma origem em `CORS_ORIGINS` ou do endereço da própria API (o do cabeçalho
-`Host`, para a página `/docs` funcionar). Senão, `403` (`origin_not_allowed`), sem efeito. Sem `Origin` (clientes que não são navegador) a
-conferência não se aplica. Requisições com corpo continuam exigindo
-`Content-Type: application/json`.
+precisa vir de uma destas origens:
+
+- as de `CORS_ORIGINS`;
+- os endereços da própria API, em uma lista fixa no código, para a página `/docs`
+  funcionar: `http://localhost:8000` e `http://127.0.0.1:8000`.
+
+A comparação é do texto exato, e o cabeçalho `Host` não é usado. Qualquer outra origem,
+inclusive `null`, recebe `403` (`origin_not_allowed`), sem efeito. Sem `Origin` (clientes
+que não são navegador) a conferência não se aplica. Aberta por outro endereço, como o IP
+no modo celular, a página `/docs` não consegue mudar dados. Requisições com corpo
+continuam exigindo `Content-Type: application/json`.
+
+| `Origin` em um `POST`, com `CORS_ORIGINS=http://localhost:5173` | Resultado |
+| --- | --- |
+| `http://localhost:5173` | segue |
+| `http://localhost:8000` ou `http://127.0.0.1:8000` | segue |
+| ausente | segue |
+| `http://exemplo.com:8000`, mesmo com `Host: exemplo.com:8000` | `403` |
+| `null` | `403` |
 
 ### Limite de tentativas
 
@@ -161,6 +180,11 @@ legíveis pela rede, e quem estiver nela pode capturá-los e usar a conta. Recom
 só em rede doméstica de confiança, **somente com contas e dados fictícios**, com senha que
 não é usada em nenhum outro lugar, e desligar depois do teste. Uso real exige HTTPS, que
 terá um ADR próprio.
+
+O `docker-compose.yml` passa a definir, com o login, `SESSION_COOKIE_SECURE=false`, porque
+o ambiente local é HTTP, e o modo celular, aplicado por cima dele, **herda esse valor**. Com `Secure`, o
+navegador não grava o cookie em HTTP fora de `localhost`, e o login pelo IP da rede não
+funcionaria. Fora desse ambiente local, vale o padrão, com `Secure`.
 
 ### Na tela
 
@@ -236,6 +260,9 @@ Todo erro tratado pela API tem este corpo:
 
 - `code` é estável: a tela decide o que fazer por ele.
 - `message` é um texto em português que pode ser mostrado. Pode mudar sem aviso.
+- A tela pode ter textos próprios, escolhidos pelo `code` e, nos erros de campo, pelo
+  campo e pelo `fields[].code`; mostra o `message` quando não tem texto para aquele
+  código.
 - `fields` está sempre presente; é uma lista vazia quando o erro não é de um campo.
 
 | Status | `error.code` | Quando |
@@ -560,6 +587,11 @@ confirmação antes.
   já aconteceu.
 - Sem resposta, recarregue a lista antes de permitir reenviar.
 - Depois de criar, editar ou excluir, recarregue os saldos.
+- Em grupo com algum [pagamento](#pagamentos) não desfeito, antes de salvar uma edição ou
+  confirmar uma exclusão, avise: "Há pagamentos registrados neste grupo. Mudar despesas
+  muda os saldos, e quem já pagou pode passar a ter a receber. Os pagamentos não mudam."
+  A tela não calcula o resultado antes. Se a lista de pagamentos não carregar, mostre o
+  aviso mesmo assim.
 
 ## Editar e excluir grupos e participantes
 
@@ -597,11 +629,14 @@ Somente o [dono](#acesso-aos-grupos). Decisões no
 
 Quem está em um pagamento não pode mais ser excluído, porque o registro continua guardado.
 
+Na tela, o texto do `participant_in_use` é
+"Este participante já aparece em despesas ou pagamentos".
+
 ## Pagamentos
 
 Registram que um participante pagou outro, por fora do Rachaí: nenhum dinheiro é movido
-([ADR 0010](adr/0010-pagamentos.md)). "Marcar como paga" é registrar o pagamento de uma
-[transferência sugerida](#transferências-sugeridas).
+([ADR 0010](adr/0010-pagamentos.md)). Marcar uma dívida como paga é registrar o pagamento
+de uma [transferência sugerida](#transferências-sugeridas).
 
 - `from_participant_id` pagou `amount_cents` a `to_participant_id`. Os dois são
   participantes diferentes do grupo. O valor segue as [regras do valor](#valor), de 1 a
@@ -632,14 +667,18 @@ Exemplos, com saldos A `-584`, B `917` e C `-333`:
 
 ### Na tela
 
-- Em cada transferência sugerida, "Marcar como paga" abre uma confirmação com o valor, que
-  pode ser reduzido.
-- A lista de pagamentos mostra os desfeitos como tais e oferece "Desfazer", com
-  confirmação, nos demais.
-- Depois de registrar ou desfazer, recarregue pagamentos e saldos. No `409`, recarregue os
+- Em cada transferência sugerida, "Registrar pagamento" abre uma confirmação com o valor,
+  que pode ser reduzido.
+- A lista de pagamentos marca como "cancelado" os que foram desfeitos e oferece
+  "Cancelar pagamento", com confirmação, nos demais.
+- Depois de registrar ou cancelar, recarregue pagamentos e saldos. No `409`, recarregue os
   saldos antes de tentar de novo.
-- Sem resposta, recarregue a lista antes de permitir reenviar: dois pagamentos parciais
-  iguais podem ser aceitos.
+- Sem resposta, recarregue a lista antes de permitir reenviar.
+- Logo antes de enviar, busque os pagamentos de novo; se a busca falhar, não envie.
+- Se já há um pagamento não desfeito com o mesmo pagador, recebedor e valor, avise e peça
+  confirmação antes de enviar: a API aceita dois pagamentos parciais iguais que caibam na
+  dívida. Não há chave de idempotência.
+- Texto do `payment_exceeds_balance`: "Este valor passa do que está em aberto".
 
 ## Saldos
 

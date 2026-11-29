@@ -41,7 +41,7 @@ param(
     [Parameter(ParameterSetName = 'Subir')]
     [switch]$PermitirFork,
 
-    # Publica web e API na rede local para abrir pelo celular. Sem login: só em rede de confiança.
+    # Publica web e API na rede local para abrir pelo celular. HTTP, com login: senha e sessão viajam sem criptografia. Só em rede de confiança, com contas fictícias.
     [Parameter(ParameterSetName = 'Subir')]
     [switch]$ModoCelular,
 
@@ -320,6 +320,9 @@ function Start-Teste {
     if ($ModoCelular) {
         $ip = Get-IpRede
         $env:RACHAI_IP_REDE = $ip
+        Write-Host ''
+        Write-Host 'ATENÇÃO: modo celular com login. O acesso é por HTTP: senha e sessão trafegam sem criptografia na rede.' -ForegroundColor Yellow
+        Write-Host 'Use só contas e dados fictícios, com senha que não é usada em outro lugar. Desligue ao terminar: -Desligar.' -ForegroundColor Yellow
     }
 
     Assert-PastaDeTeste
@@ -385,17 +388,22 @@ function Start-Teste {
 
     Write-Host ''
     Write-Host 'Pronto. Abra no navegador:' -ForegroundColor Green
-    Write-Host '  Web:          http://localhost:5173'
-    Write-Host '  API /health:  http://localhost:8000/health'
-    Write-Host '  API docs:     http://localhost:8000/docs'
     if ($ModoCelular) {
+        # Com a API no IP, a tela tem de abrir pelo IP também neste computador: localhost não
+        # envia o cookie de sessão para a API no IP.
+        Write-Host "  Web:          http://$($ip):5173"
+        Write-Host "  API /health:  http://$($ip):8000/health"
+        Write-Host "  API docs:     http://$($ip):8000/docs"
         Write-Host ''
         Write-Host 'MODO CELULAR LIGADO: web e API estão publicados na rede local.' -ForegroundColor Yellow
         Write-Host "  No celular (mesma rede Wi-Fi): http://$($ip):5173"
-        Write-Host '  Quem estiver nessa rede acessa, sem login. Use só em rede de confiança, com dados fictícios.'
+        Write-Host '  Quem estiver nessa rede alcança a tela de entrar. Senha e sessão viajam sem criptografia.'
         Write-Host '  Se o celular não abrir, o firewall do Windows pode estar bloqueando: veja infra/README.md.'
     }
     else {
+        Write-Host '  Web:          http://localhost:5173'
+        Write-Host '  API /health:  http://localhost:8000/health'
+        Write-Host '  API docs:     http://localhost:8000/docs'
         Write-Host ''
         Write-Host 'Modo local: só este computador acessa (para o celular, use -ModoCelular).'
     }
