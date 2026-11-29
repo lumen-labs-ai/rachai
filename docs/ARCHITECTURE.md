@@ -1,8 +1,7 @@
 # Arquitetura do Rachaí
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
-técnica, grupos e participantes (implementados) e despesas com divisão igual (definidas,
-ainda não implementadas).
+técnica, grupos e participantes e despesas com divisão igual (implementadas na API).
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -128,7 +127,7 @@ Classes `Group` e `Participant`; tabelas `groups` e `participants`.
 
 #### Despesas
 
-Previsto para uma migração nova, depois da `0001`.
+Criado pela migração `0002`.
 
 ```mermaid
 erDiagram

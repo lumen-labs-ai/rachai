@@ -20,6 +20,27 @@ class DomainError(Exception):
     status_code: int
     code: str
     message: str
+    fields: Sequence[FieldError] = ()
+
+
+class NotInGroupError(DomainError):
+    """O corpo cita quem não é participante do grupo. Só dá para saber depois do `404`."""
+
+    status_code = 400
+    code = "validation_error"
+    message = "Dados inválidos."
+
+    _FIELD_MESSAGES = {
+        "paid_by_id": "Quem pagou precisa ser participante do grupo.",
+        "split_between_ids": "Escolha somente participantes do grupo.",
+    }
+
+    def __init__(self, field_names: Sequence[str]) -> None:
+        super().__init__(*field_names)
+        self.fields = [
+            FieldError(field=name, code="not_in_group", message=self._FIELD_MESSAGES[name])
+            for name in field_names
+        ]
 
 
 class GroupNotFoundError(DomainError):
@@ -39,6 +60,14 @@ INTERNAL_MESSAGE = "Erro interno. Tente novamente."
 INVALID_JSON = FieldError(
     field="body", code="invalid_json", message="O corpo não é um JSON válido."
 )
+
+
+MISSING_MESSAGES = {
+    "name": "Informe o nome.",
+    "description": "Informe a descrição.",
+    "amount_cents": "Informe o valor.",
+    "paid_by_id": "Informe quem pagou.",
+}
 
 
 def error_response(
@@ -82,13 +111,13 @@ def _field_error(error: Mapping[str, Any]) -> FieldError:
     if kind == "extra_forbidden":
         return FieldError(field=field, code="unknown_field", message="Campo não aceito.")
     if kind == "missing":
-        return FieldError(field=field, code="required", message="Informe o nome.")
-    # Os demais são os erros de `app/schemas/names.py`, que já usam o código do contrato.
+        return FieldError(field=field, code="required", message=MISSING_MESSAGES[field])
+    # Os demais vêm dos validadores em `app/schemas/`, que já usam o código do contrato.
     return FieldError(field=field, code=kind, message=error["msg"])
 
 
 async def _handle_domain_error(request: Request, error: DomainError) -> JSONResponse:
-    return error_response(error.status_code, error.code, error.message)
+    return error_response(error.status_code, error.code, error.message, error.fields)
 
 
 async def _handle_validation_error(request: Request, error: RequestValidationError) -> JSONResponse:

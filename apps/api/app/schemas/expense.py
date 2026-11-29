@@ -1,0 +1,116 @@
+"""Despesas (docs/api.md, "Regras para despesas")."""
+
+import uuid
+from functools import partial
+from typing import Annotated
+
+from pydantic import BeforeValidator, Field, TypeAdapter, ValidationError
+from pydantic.json_schema import SkipJsonSchema
+from pydantic_core import PydanticCustomError
+
+from app.models import AMOUNT_MAX_CENTS, AMOUNT_MIN_CENTS, DESCRIPTION_MAX_LENGTH
+from app.schemas.common import RequestModel, ResponseModel, UtcDatetime
+from app.schemas.names import normalize_name
+
+SPLIT_MAX_ITEMS = 500
+
+_UUID = TypeAdapter(uuid.UUID)
+
+
+def _amount(value: object) -> int:
+    if value is None:
+        raise PydanticCustomError("required", "Informe o valor.")
+    # `type`, e não `isinstance`: `true` é um `int` para o Python. `12.0` e "12" também não valem.
+    if type(value) is not int:
+        raise PydanticCustomError(
+            "invalid_type", "O valor precisa ser um número inteiro de centavos."
+        )
+    if not AMOUNT_MIN_CENTS <= value <= AMOUNT_MAX_CENTS:
+        raise PydanticCustomError(
+            "out_of_range", "O valor precisa ir de R$ 0,01 a R$ 1.000.000,00."
+        )
+    return value
+
+
+def _parse_uuid(value: object) -> uuid.UUID:
+    if not isinstance(value, str):
+        raise PydanticCustomError("invalid_type", "O identificador precisa ser um texto.")
+    try:
+        return _UUID.validate_python(value)
+    except ValidationError:
+        raise PydanticCustomError(
+            "invalid_format", "O identificador precisa ser um UUID."
+        ) from None
+
+
+def _paid_by(value: object) -> uuid.UUID:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise PydanticCustomError("required", "Informe quem pagou.")
+    return _parse_uuid(value)
+
+
+def _split_between(value: object) -> list[uuid.UUID]:
+    """Confere na ordem do contrato e devolve só o primeiro erro.
+
+    Só roda quando o campo é enviado: ausente significa dividir com todos.
+    """
+    if value is None:
+        raise PydanticCustomError("required", "Escolha entre quem dividir.")
+    if not isinstance(value, list):
+        raise PydanticCustomError("invalid_type", "A divisão precisa ser uma lista.")
+    if not value:
+        raise PydanticCustomError("required", "Escolha entre quem dividir.")
+    if len(value) > SPLIT_MAX_ITEMS:
+        raise PydanticCustomError(
+            "too_long", f"A divisão pode ter no máximo {SPLIT_MAX_ITEMS} pessoas."
+        )
+    ids = [_parse_uuid(item) for item in value]
+    if len(set(ids)) != len(ids):  # compara os UUIDs, não o texto: maiúsculas não diferenciam
+        raise PydanticCustomError("duplicate", "A divisão tem pessoas repetidas.")
+    return ids
+
+
+ExpenseDescription = Annotated[
+    str,
+    BeforeValidator(
+        partial(normalize_name, max_length=DESCRIPTION_MAX_LENGTH, subject="A descrição")
+    ),
+]
+AmountCents = Annotated[
+    int,
+    BeforeValidator(_amount),
+    Field(json_schema_extra={"minimum": AMOUNT_MIN_CENTS, "maximum": AMOUNT_MAX_CENTS}),
+]
+PaidById = Annotated[uuid.UUID, BeforeValidator(_paid_by)]
+SplitBetweenIds = Annotated[
+    # `SkipJsonSchema`: `/docs` não oferece `null`, que a API recusa.
+    list[uuid.UUID] | SkipJsonSchema[None],
+    BeforeValidator(_split_between),
+    Field(json_schema_extra={"minItems": 1, "maxItems": SPLIT_MAX_ITEMS, "uniqueItems": True}),
+]
+
+
+class ExpenseCreate(RequestModel):
+    description: ExpenseDescription
+    amount_cents: AmountCents
+    paid_by_id: PaidById
+    split_between_ids: SplitBetweenIds = None
+
+
+class ShareRead(ResponseModel):
+    participant_id: uuid.UUID
+    share_cents: int
+
+
+class ExpenseRead(ResponseModel):
+    id: uuid.UUID
+    group_id: uuid.UUID
+    description: str
+    amount_cents: int
+    paid_by_id: uuid.UUID
+    shares: list[ShareRead]
+    created_at: UtcDatetime
+
+
+class ExpenseList(ResponseModel):
+    items: list[ExpenseRead]
