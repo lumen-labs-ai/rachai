@@ -1,8 +1,8 @@
 # Arquitetura do Rachaí
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
-técnica, grupos e participantes, despesas com divisão igual, edição, exclusão e saldos
-(implementados na API). Também define limites de tamanho, ainda não implementados.
+técnica, grupos e participantes, despesas com divisão igual, edição, exclusão, saldos e
+limites de tamanho (implementados na API).
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -228,7 +228,7 @@ da implementação, para backend e frontend trabalharem em paralelo.
 - Senhas armazenadas somente com hash próprio para senhas (como Argon2id ou bcrypt). A
   escolha do algoritmo e da forma de autenticação terá ADR próprio.
 - Toda entrada é validada na API, mesmo que a tela já valide.
-- Tamanho da requisição ([ADR 0007](adr/0007-limite-de-tamanho.md), previsto): um
+- Tamanho da requisição ([ADR 0007](adr/0007-limite-de-tamanho.md)): um
   middleware recusa o corpo acima do [limite](api.md#limites-de-tamanho) antes de lê-lo,
   por dentro do CORS para a tela conseguir ler o `413`; os textos têm limite bruto antes
   de qualquer normalização.

@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.errors import InternalErrorMiddleware, register_error_handlers
+from app.limits import BodySizeLimitMiddleware
 from app.openapi import use_contract_openapi
 from app.routers import balances, expenses, groups, participants
 
@@ -15,7 +16,9 @@ app = FastAPI(title="Rachaí API", version="0.1.0", redirect_slashes=False)
 
 register_error_handlers(app)
 
-# A ordem importa: o último adicionado fica por fora, então o 500 também passa pelo CORS.
+# A ordem importa: o último adicionado fica por fora. Assim o 413 e o 500 também passam
+# pelo CORS, e o limite de tamanho vem antes de qualquer outra verificação.
+app.add_middleware(BodySizeLimitMiddleware)
 app.add_middleware(InternalErrorMiddleware)
 app.add_middleware(
     CORSMiddleware,

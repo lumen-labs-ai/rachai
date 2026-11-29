@@ -125,7 +125,9 @@ def _field_error(error: Mapping[str, Any]) -> FieldError:
     if kind == "extra_forbidden":
         return FieldError(field=field, code="unknown_field", message="Campo não aceito.")
     if kind == "missing":
-        return FieldError(field=field, code="required", message=MISSING_MESSAGES[field])
+        # Um campo novo sem mensagem própria continua respondendo 400, e não 500.
+        message = MISSING_MESSAGES.get(field, "Campo obrigatório.")
+        return FieldError(field=field, code="required", message=message)
     # Os demais vêm dos validadores em `app/schemas/`, que já usam o código do contrato.
     return FieldError(field=field, code=kind, message=error["msg"])
 

@@ -10,7 +10,7 @@ router = APIRouter(prefix="/groups/{group_id}/participants", tags=["participants
 
 
 @router.post(
-    "", status_code=201, response_model=ParticipantRead, responses=error_docs(400, 404, 409)
+    "", status_code=201, response_model=ParticipantRead, responses=error_docs(400, 404, 409, 413)
 )
 def add_participant(group_id: uuid.UUID, payload: ParticipantCreate, session: SessionDep):
     return service.add_participant(session, group_id, payload.name)
