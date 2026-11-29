@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryKey } from '@tanstack/react-query'
+import { useCallback } from 'react'
 import {
   addMember,
   addParticipant,
@@ -224,13 +225,24 @@ export function useGroupCache(groupId: string) {
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.members(groupId) })
     },
-    /** A conta perdeu o grupo: tira da lista e apaga o que estava guardado dele. */
-    forget() {
+  }
+}
+
+/**
+ * A conta perdeu um grupo: tira da lista e apaga o que estava guardado dele. Só com a tela
+ * do grupo já fechada: aberta, ela o buscaria de novo, sem parar.
+ */
+export function useForgetGroup() {
+  const queryClient = useQueryClient()
+
+  return useCallback(
+    (groupId: string) => {
       queryClient.removeQueries({ queryKey: queryKeys.group(groupId) })
       queryClient.setQueryData<Group[]>(queryKeys.groups, (list) =>
         list?.filter((item) => item.id !== groupId),
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.groups, exact: true })
     },
-  }
+    [queryClient],
+  )
 }
