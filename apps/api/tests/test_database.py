@@ -10,7 +10,7 @@ from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db import database_url, get_engine, to_sqlalchemy_url
-from tests.helpers import new_client, register, take_ownership
+from tests.helpers import add_participants, new_client, register, take_ownership
 
 TABLES = {
     "groups",
@@ -20,6 +20,7 @@ TABLES = {
     "users",
     "sessions",
     "group_members",
+    "payments",
 }
 
 
@@ -305,9 +306,13 @@ def test_accounts_migration_changes_no_existing_data(
 
     def rows() -> list:
         # `xmin` muda se a linha for regravada.
+        # As colunas de `groups` são citadas: a migração seguinte acrescenta uma.
+        columns = {"groups": "id, name, created_at"}
         with get_engine().connect() as connection:
             return [
-                connection.execute(text(f"SELECT xmin::text, * FROM {table} ORDER BY 2")).all()
+                connection.execute(
+                    text(f"SELECT xmin::text, {columns.get(table, '*')} FROM {table} ORDER BY 2")
+                ).all()
                 for table in ("groups", "participants", "expenses", "expense_shares")
             ]
 
@@ -351,6 +356,92 @@ def test_database_refuses_second_owner_and_unknown_role(
                 ),
                 {"group": group, "user": other, "role": role},
             )
+
+
+def test_migration_creates_the_payments_table(database: Engine) -> None:
+    inspector = inspect(database)
+    columns = {
+        column["name"]: (str(column["type"]), column["nullable"])
+        for column in inspector.get_columns("payments")
+    }
+    assert columns == {
+        "id": ("UUID", False),
+        "group_id": ("UUID", False),
+        "from_participant_id": ("UUID", False),
+        "to_participant_id": ("UUID", False),
+        "amount_cents": ("BIGINT", False),
+        "created_at": ("TIMESTAMP", False),
+        "canceled_at": ("TIMESTAMP", True),
+    }
+    deleted_at = {c["name"]: c for c in inspector.get_columns("groups")}["deleted_at"]
+    assert (str(deleted_at["type"]), deleted_at["nullable"]) == ("TIMESTAMP", True)
+    foreign_keys = {
+        (key["constrained_columns"][0], key["referred_table"])
+        for key in inspector.get_foreign_keys("payments")
+        if not key["options"].get("ondelete")
+    }
+    assert foreign_keys == {
+        ("group_id", "groups"),
+        ("from_participant_id", "participants"),
+        ("to_participant_id", "participants"),
+    }
+    indexes = {i["name"]: i["column_names"] for i in inspector.get_indexes("payments")}
+    assert indexes == {"ix_payments_group_id_created_at": ["group_id", "created_at"]}
+    assert {check["name"] for check in inspector.get_check_constraints("payments")} == {
+        "ck_payments_amount_cents_range",
+        "ck_payments_different_participants",
+    }
+
+
+@pytest.mark.parametrize(
+    ("amount", "same", "constraint"),
+    [
+        (0, False, "ck_payments_amount_cents_range"),
+        (100_000_001, False, "ck_payments_amount_cents_range"),
+        (1, True, "ck_payments_different_participants"),
+    ],
+)
+def test_database_refuses_invalid_payment(
+    client: TestClient, clean_database: Engine, amount: int, same: bool, constraint: str
+) -> None:
+    group = client.post("/groups", json={"name": "Grupo"}).json()["id"]
+    ana, bia = add_participants(client, group, "Ana", "Bia")
+    values = {"id": uuid.uuid4(), "group": group, "ana": ana, "amount": amount}
+    values["bia"] = ana if same else bia
+
+    with pytest.raises(IntegrityError, match=constraint):
+        with clean_database.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO payments (id, group_id, from_participant_id, "
+                    "to_participant_id, amount_cents) VALUES (:id, :group, :ana, :bia, :amount)"
+                ),
+                values,
+            )
+
+
+def test_payments_migration_keeps_accounts_and_groups(
+    client: TestClient, alembic_config: Config
+) -> None:
+    group = client.post("/groups", json={"name": "Antes"}).json()
+    (person,) = add_participants(client, group["id"], "Ana")
+    body = {"description": "Mercado", "amount_cents": 700, "paid_by_id": person}
+    expense = client.post(f"/groups/{group['id']}/expenses", json=body).json()
+
+    # Volta ao esquema só com contas, com dados, e aplica a migração dos pagamentos.
+    get_engine().dispose()
+    command.downgrade(alembic_config, "0004")
+    try:
+        assert "payments" not in inspect(get_engine()).get_table_names()
+    finally:
+        get_engine().dispose()
+        command.upgrade(alembic_config, "head")
+
+    # A sessão, a conta, o dono e o grupo continuam: nada precisa ser refeito.
+    assert client.get("/groups").json() == {"items": [group]}
+    base = f"/groups/{group['id']}"
+    assert client.get(base + "/expenses").json() == {"items": [expense]}
+    assert client.get(base + "/payments").json() == {"items": []}
 
 
 def test_migration_can_be_reverted_and_reapplied(alembic_config: Config, database: Engine) -> None:

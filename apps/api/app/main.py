@@ -6,7 +6,7 @@ from app.errors import InternalErrorMiddleware, register_error_handlers
 from app.limits import BodySizeLimitMiddleware
 from app.middleware import NoStoreMiddleware, OriginCheckMiddleware
 from app.openapi import use_contract_openapi
-from app.routers import auth, balances, expenses, groups, members, participants
+from app.routers import auth, balances, expenses, groups, members, participants, payments
 
 # Falha na subida se a configuração for insegura.
 CORS_ORIGINS = cors_origins()
@@ -37,6 +37,7 @@ app.include_router(members.router)
 app.include_router(participants.router)
 app.include_router(expenses.router)
 app.include_router(balances.router)
+app.include_router(payments.router)
 use_contract_openapi(app)
 
 

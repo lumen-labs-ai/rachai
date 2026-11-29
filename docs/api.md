@@ -22,16 +22,13 @@ aqui antes da implementação.
 | [`GET /groups/{group_id}/members`](#get-groupsgroup_idmembers) | implementada |
 | [`POST /groups/{group_id}/members`](#post-groupsgroup_idmembers) | implementada |
 | [`DELETE /groups/{group_id}/members/{user_id}`](#delete-groupsgroup_idmembersuser_id) | implementada |
-| [`PUT /groups/{group_id}`](#put-groupsgroup_id) | contrato, ainda não implementada |
-| [`DELETE /groups/{group_id}`](#delete-groupsgroup_id) | contrato, ainda não implementada |
-| [`PUT /groups/{group_id}/participants/{participant_id}`](#put-groupsgroup_idparticipantsparticipant_id) | contrato, ainda não implementada |
-| [`DELETE /groups/{group_id}/participants/{participant_id}`](#delete-groupsgroup_idparticipantsparticipant_id) | contrato, ainda não implementada |
-| [`GET /groups/{group_id}/payments`](#get-groupsgroup_idpayments) | contrato, ainda não implementada |
-| [`POST /groups/{group_id}/payments`](#post-groupsgroup_idpayments) | contrato, ainda não implementada |
-| [`POST /groups/{group_id}/payments/{payment_id}/cancel`](#post-groupsgroup_idpaymentspayment_idcancel) | contrato, ainda não implementada |
-
-Também ainda não implementados, nas rotas que já existem: os campos `sent_cents` e
-`received_cents` do [saldo](#balance).
+| [`PUT /groups/{group_id}`](#put-groupsgroup_id) | implementada |
+| [`DELETE /groups/{group_id}`](#delete-groupsgroup_id) | implementada |
+| [`PUT /groups/{group_id}/participants/{participant_id}`](#put-groupsgroup_idparticipantsparticipant_id) | implementada |
+| [`DELETE /groups/{group_id}/participants/{participant_id}`](#delete-groupsgroup_idparticipantsparticipant_id) | implementada |
+| [`GET /groups/{group_id}/payments`](#get-groupsgroup_idpayments) | implementada |
+| [`POST /groups/{group_id}/payments`](#post-groupsgroup_idpayments) | implementada |
+| [`POST /groups/{group_id}/payments/{payment_id}/cancel`](#post-groupsgroup_idpaymentspayment_idcancel) | implementada |
 
 ## Convenções
 

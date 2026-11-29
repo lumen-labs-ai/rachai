@@ -2,8 +2,8 @@
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
 técnica, grupos e participantes, despesas com divisão igual, edição, exclusão, saldos,
-limites de tamanho, login e acesso por grupo (implementados na API). Também define
-pagamentos e edição e exclusão de grupos e participantes, ainda não implementados.
+limites de tamanho, login, acesso por grupo, pagamentos e edição e exclusão de grupos e
+participantes (implementados na API).
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -268,7 +268,7 @@ Classes `User`, `Session` (use um nome que não confunda com a sessão do SQLAlc
 
 #### Pagamentos e exclusões
 
-Previsto para uma migração nova, depois da de contas, que só acrescenta
+Criado pela migração `0005`, que só acrescenta
 ([ADR 0010](adr/0010-pagamentos.md) e
 [ADR 0011](adr/0011-editar-e-excluir-grupos-e-participantes.md)).
 

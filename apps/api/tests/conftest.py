@@ -77,7 +77,7 @@ def clean_database(database: Engine) -> Engine:
     with database.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE expense_shares, expenses, participants, group_members, groups, "
+                "TRUNCATE payments, expense_shares, expenses, participants, group_members, groups, "
                 "sessions, users"
             )
         )

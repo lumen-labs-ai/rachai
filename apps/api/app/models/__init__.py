@@ -9,6 +9,7 @@ from app.models.expense import (
 from app.models.group import GROUP_NAME_MAX_LENGTH, Group
 from app.models.member import MEMBER, MEMBER_PRIMARY_KEY, OWNER, GroupMember
 from app.models.participant import PARTICIPANT_NAME_MAX_LENGTH, UNIQUE_NAME_INDEX, Participant
+from app.models.payment import Payment
 from app.models.user import EMAIL_MAX_LENGTH, UNIQUE_EMAIL_CONSTRAINT, User, UserSession
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "Group",
     "GroupMember",
     "Participant",
+    "Payment",
     "User",
     "UserSession",
 ]
