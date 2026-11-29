@@ -76,16 +76,19 @@ def normalize_name(value: object, max_length: int, subject: str = "O nome") -> s
     def required() -> PydanticCustomError:
         return PydanticCustomError("required", f"Informe {subject.lower()}.")
 
+    def too_long() -> PydanticCustomError:
+        # Sempre o limite do campo, também no texto bruto: é o número que a pessoa precisa saber.
+        return PydanticCustomError(
+            "too_long", f"{subject} pode ter no máximo {max_length} caracteres."
+        )
+
     if value is None:
         raise required()
     if not isinstance(value, str):
         raise PydanticCustomError("invalid_type", f"{subject} precisa ser um texto.")
     # Antes de qualquer trabalho sobre o texto, para o custo da validação ter um teto.
     if len(value) > RAW_TEXT_MAX_LENGTH:
-        raise PydanticCustomError(
-            "too_long",
-            f"{subject} pode ter no máximo {RAW_TEXT_MAX_LENGTH} caracteres, contando os espaços.",
-        )
+        raise too_long()
 
     name = unicodedata.normalize("NFC", value)
     # Depois da troca, só pode sobrar o espaço comum nas pontas.
@@ -98,7 +101,5 @@ def normalize_name(value: object, max_length: int, subject: str = "O nome") -> s
     if not any(unicodedata.category(char)[0] in "LNPS" for char in name):
         raise invalid_characters()
     if len(name) > max_length:  # `len` conta code points, como o contrato pede
-        raise PydanticCustomError(
-            "too_long", f"{subject} pode ter no máximo {max_length} caracteres."
-        )
+        raise too_long()
     return name
