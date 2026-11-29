@@ -47,9 +47,10 @@ def _parse_uuid(value: object) -> uuid.UUID:
         ) from None
 
 
-def _paid_by(value: object) -> uuid.UUID:
+def required_uuid(value: object, missing: str) -> uuid.UUID:
+    """Identificador obrigatório no corpo. `missing` é a mensagem quando não vem."""
     if value is None or (isinstance(value, str) and not value.strip()):
-        raise PydanticCustomError("required", "Informe quem pagou.")
+        raise PydanticCustomError("required", missing)
     return _parse_uuid(value)
 
 
@@ -117,7 +118,9 @@ AmountCents = Annotated[
     BeforeValidator(_amount),
     Field(json_schema_extra={"minimum": AMOUNT_MIN_CENTS, "maximum": AMOUNT_MAX_CENTS}),
 ]
-PaidById = Annotated[uuid.UUID, BeforeValidator(_paid_by)]
+PaidById = Annotated[
+    uuid.UUID, BeforeValidator(partial(required_uuid, missing="Informe quem pagou."))
+]
 SplitBetweenIds = Annotated[
     # `SkipJsonSchema`: `/docs` não oferece `null`, que a API recusa.
     list[uuid.UUID] | SkipJsonSchema[None],

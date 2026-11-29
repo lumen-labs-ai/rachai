@@ -100,6 +100,8 @@ class NotInGroupError(DomainError):
     _FIELD_MESSAGES = {
         "paid_by_id": "Quem pagou precisa ser participante do grupo.",
         "split_between_ids": "Escolha somente participantes do grupo.",
+        "from_participant_id": "Quem pagou precisa ser participante do grupo.",
+        "to_participant_id": "Quem recebeu precisa ser participante do grupo.",
     }
 
     def __init__(self, field_names: Sequence[str]) -> None:
@@ -120,6 +122,30 @@ class ExpenseNotFoundError(DomainError):
     status_code = 404
     code = "expense_not_found"
     message = "Despesa não encontrada."
+
+
+class ParticipantNotFoundError(DomainError):
+    status_code = 404
+    code = "participant_not_found"
+    message = "Participante não encontrado."
+
+
+class PaymentNotFoundError(DomainError):
+    status_code = 404
+    code = "payment_not_found"
+    message = "Pagamento não encontrado."
+
+
+class ParticipantInUseError(DomainError):
+    status_code = 409
+    code = "participant_in_use"
+    message = "Este participante está em despesas ou pagamentos e não pode ser excluído."
+
+
+class PaymentExceedsBalanceError(DomainError):
+    status_code = 409
+    code = "payment_exceeds_balance"
+    message = "O valor passa do que está em aberto entre essas pessoas."
 
 
 class ExpenseChangedError(DomainError):
@@ -149,11 +175,15 @@ MISSING_MESSAGES = {
     "version": "Informe a versão da despesa.",
     "email": "Informe o e-mail.",
     "password": "Informe a senha.",
+    "from_participant_id": "Informe quem pagou.",
+    "to_participant_id": "Informe quem recebeu.",
 }
 INVALID_PATH_MESSAGES = {
     "group_id": "O identificador do grupo precisa ser um UUID.",
     "expense_id": "O identificador da despesa precisa ser um UUID.",
     "user_id": "O identificador da conta precisa ser um UUID.",
+    "participant_id": "O identificador do participante precisa ser um UUID.",
+    "payment_id": "O identificador do pagamento precisa ser um UUID.",
 }
 
 

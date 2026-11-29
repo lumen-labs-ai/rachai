@@ -16,3 +16,5 @@ class Group(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(GROUP_NAME_MAX_LENGTH))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Exclusão lógica (ADR 0011): preenchido, o grupo é tratado como inexistente.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
