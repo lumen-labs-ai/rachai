@@ -164,9 +164,7 @@ describe('Saldos do grupo', () => {
     stubApi()
     renderApp(`/grupos/${GROUP_ID}/saldos`)
 
-    expect(
-      await screen.findByRole('heading', { name: 'Grupo não encontrado' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Grupo não encontrado\. Ele não existe ou você não tem acesso/)).toBeInTheDocument()
   })
 
   it('atualiza depois de lançar, editar e excluir, sem recarregar a página', async () => {

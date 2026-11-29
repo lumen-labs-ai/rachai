@@ -421,11 +421,13 @@ describe('Despesas do grupo', () => {
   })
 
   it('mostra carregando', async () => {
-    const api = stubApi()
+    const api = stubApi((url) =>
+      /\/(participants|expenses)$/.test(url) ? new Promise<undefined>(() => {}) : undefined,
+    )
     const group = await api.seed('/groups', 'Churrasco')
     renderApp(`/grupos/${group.id}/despesas`)
 
-    expect(screen.getByText('Carregando participantes…')).toBeInTheDocument()
+    expect(await screen.findByText('Carregando participantes…')).toBeInTheDocument()
     expect(screen.getByText('Carregando despesas…')).toBeInTheDocument()
   })
 
@@ -479,16 +481,14 @@ describe('Despesas do grupo', () => {
     stubApi()
     renderApp(`/grupos/${UNKNOWN_ID}/despesas`)
 
-    expect(
-      await screen.findByRole('heading', { name: 'Grupo não encontrado' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Grupo não encontrado\. Ele não existe ou você não tem acesso/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Descrição')).not.toBeInTheDocument()
   })
 
   it('avisa que o grupo não existe se ele sumir antes de salvar', async () => {
     let removed = false
     const { user } = await openExpenses((url) =>
-      removed && !url.endsWith('/groups') && !url.endsWith('/health')
+      removed && !url.endsWith('/groups') && !url.endsWith('/health') && !url.includes('/auth/')
         ? apiError(404, 'group_not_found', 'Grupo não encontrado.')
         : undefined,
     )
@@ -497,9 +497,7 @@ describe('Despesas do grupo', () => {
     removed = true
     await user.click(button())
 
-    expect(
-      await screen.findByRole('heading', { name: 'Grupo não encontrado' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Grupo não encontrado\. Ele não existe ou você não tem acesso/)).toBeInTheDocument()
   })
 
   it('aceita o identificador do grupo em maiúsculas no endereço', async () => {

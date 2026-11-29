@@ -9,88 +9,40 @@ import {
   PARTICIPANT_NAME_MAX,
   RAW_TEXT_MAX,
 } from '../lib/names'
+import {
+  createLimiter,
+  handleAuth,
+  handleMembers,
+  notAuthenticated,
+  roleIn,
+  sessionUser,
+} from './mockAccounts'
 import { computeBalances } from './mockBalances'
-import type { Expense, FieldError, Group, Participant, Share } from './types'
+import {
+  failure,
+  invalid,
+  invalidFields,
+  json,
+  load,
+  methodNotAllowed,
+  MOCK_STORAGE_KEY,
+  noContent,
+  problem,
+  readObject,
+  save,
+  timestamp,
+  unknownFields,
+  UUID,
+  uuid,
+} from './mockHttp'
+import type { MockStorage } from './mockHttp'
+import type { Expense, FieldError, Participant, Share } from './types'
 
-export const MOCK_STORAGE_KEY = 'rachai-mock-v1'
+export { MOCK_STORAGE_KEY }
 
-type MockStorage = Pick<Storage, 'getItem' | 'setItem'>
-
-interface Database {
-  groups: Group[]
-  participants: Participant[]
-  expenses: Expense[]
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SPLIT_MAX = 500
 const BODY_MAX_BYTES = 65_536
 const VERSION_MAX = 2_147_483_647
-
-function load(storage: MockStorage): Database {
-  const saved = storage.getItem(MOCK_STORAGE_KEY)
-  const data = saved ? (JSON.parse(saved) as Partial<Database>) : {}
-  // Dados salvos antes das despesas não têm a lista delas, nem a versão.
-  const db = { groups: [], participants: [], expenses: [], ...data }
-  db.expenses = db.expenses.map((expense: Expense) => ({ ...expense, version: expense.version ?? 1 }))
-  return db
-}
-
-// `crypto.randomUUID` não existe em página aberta por http em um endereço de rede, como no
-// celular. `getRandomValues` existe.
-function uuid(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
-}
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  })
-}
-
-function failure(status: number, code: string, message: string, fields: FieldError[] = []) {
-  return json(status, { error: { code, message, fields } })
-}
-
-function invalidFields(fields: FieldError[]) {
-  return failure(400, 'validation_error', 'Dados inválidos.', fields)
-}
-
-function invalid(field: string, code: string, message: string) {
-  return invalidFields([{ field, code, message }])
-}
-
-const problem = (field: string, code: string, message: string): FieldError => ({
-  field,
-  code,
-  message,
-})
-
-/** Lê o corpo de um POST como objeto, ou devolve a resposta de erro. */
-function readObject(body: unknown): Record<string, unknown> | Response {
-  if (typeof body !== 'string') return invalid('body', 'required', 'Envie os dados.')
-
-  let data: unknown
-  try {
-    data = JSON.parse(body)
-  } catch {
-    return invalid('body', 'invalid_json', 'O corpo não é um JSON válido.')
-  }
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    return invalid('body', 'invalid_type', 'O corpo precisa ser um objeto.')
-  }
-  return data as Record<string, unknown>
-}
-
-const unknownFields = (data: object, accepted: string[]) =>
-  Object.keys(data)
-    .filter((key) => !accepted.includes(key))
-    .map((key) => problem(key, 'unknown_field', 'Campo não aceito.'))
 
 /** Texto de nome ou descrição: devolve o texto normalizado ou o erro do campo. */
 function checkText(
@@ -245,13 +197,6 @@ const oldestFirst = (a: Created, b: Created) =>
 const newestFirst = (a: Created, b: Created) =>
   b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)
 
-/** Agora, sempre depois do último registro: itens do mesmo milissegundo mantêm a ordem. */
-function timestamp({ groups, participants, expenses }: Database): string {
-  const records: Created[] = [...groups, ...participants, ...expenses]
-  const last = records.reduce((max, item) => Math.max(max, Date.parse(item.created_at)), 0)
-  return new Date(Math.max(Date.now(), last + 1)).toISOString()
-}
-
 /** Divisão igual: o resto vai, um centavo por pessoa, às primeiras na ordem recebida. */
 function splitShares(total: number, participantIds: string[]): Share[] {
   const remainder = total % participantIds.length
@@ -263,14 +208,15 @@ function splitShares(total: number, participantIds: string[]): Share[] {
 }
 
 export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
+  const limiter = createLimiter()
+
   return async function mockFetch(url: string, init: RequestInit = {}): Promise<Response> {
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs))
 
     const method = init.method ?? 'GET'
     const { pathname, searchParams } = new URL(url)
     const db = load(storage)
-    const save = () => storage.setItem(MOCK_STORAGE_KEY, JSON.stringify(db))
-    const methodNotAllowed = () => failure(405, 'method_not_allowed', 'Método não aceito.')
+    const persist = () => save(storage, db)
     const groupNotFound = () => failure(404, 'group_not_found', 'Grupo não encontrado.')
 
     // O tamanho do corpo é conferido antes de tudo.
@@ -283,41 +229,70 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
 
     if (pathname === '/health') return json(200, { status: 'ok' })
 
+    if (pathname.startsWith('/auth/')) {
+      const action = pathname.slice('/auth/'.length)
+      return handleAuth(db, action, method, init.body, limiter, persist)
+    }
+
+    // Todas as outras rotas exigem sessão.
+    const me = sessionUser(db)
+    if (!me) return notAuthenticated()
+
     if (pathname === '/groups') {
-      if (method === 'GET') return json(200, { items: db.groups.sort(newestFirst) })
+      if (method === 'GET') {
+        const items = db.groups.sort(newestFirst).flatMap((group) => {
+          const role = roleIn(db, group.id, me.id)
+          return role ? [{ ...group, role }] : []
+        })
+        return json(200, { items })
+      }
       if (method !== 'POST') return methodNotAllowed()
 
       const name = readName(init.body, GROUP_NAME_MAX)
       if (name instanceof Response) return name
-      const group: Group = { id: uuid(), name, created_at: timestamp(db) }
+      const group = { id: uuid(), name, created_at: timestamp(db) }
       db.groups.push(group)
-      save()
-      return json(201, group)
+      db.members.push({
+        group_id: group.id,
+        user_id: me.id,
+        role: 'owner',
+        created_at: group.created_at,
+      })
+      persist()
+      return json(201, { ...group, role: 'owner' })
     }
 
-    const match = /^\/groups\/([^/]+)\/(participants|expenses|balances)(?:\/([^/]+))?$/.exec(
-      pathname,
-    )
-    const [, rawGroupId, resource, rawExpenseId] = match ?? []
-    if (!match || (rawExpenseId && resource !== 'expenses')) {
+    const match =
+      /^\/groups\/([^/]+)\/(participants|expenses|balances|members)(?:\/([^/]+))?$/.exec(pathname)
+    const [, rawGroupId, resource, rawItemId] = match ?? []
+    const rawExpenseId = resource === 'expenses' ? rawItemId : undefined
+    if (!match || (rawItemId && resource !== 'expenses' && resource !== 'members')) {
       return failure(404, 'not_found', 'Rota não encontrada.')
     }
-    const accepted = rawExpenseId
-      ? ['PUT', 'DELETE']
-      : resource === 'balances'
-        ? ['GET']
-        : ['GET', 'POST']
-    if (!accepted.includes(method)) return methodNotAllowed()
+    if (resource !== 'members') {
+      const accepted = rawExpenseId
+        ? ['PUT', 'DELETE']
+        : resource === 'balances'
+          ? ['GET']
+          : ['GET', 'POST']
+      if (!accepted.includes(method)) return methodNotAllowed()
+    }
 
     // Ordem do contrato: formato (400), existência (404), pertencimento (400), conflito (409).
     if (!UUID.test(rawGroupId)) {
       return invalid('group_id', 'invalid_format', 'Identificador de grupo inválido.')
     }
     const groupId = rawGroupId.toLowerCase()
-    const exists = db.groups.some((group) => group.id === groupId)
+    // Grupo que não existe e grupo sem acesso respondem igual.
+    const exists = roleIn(db, groupId, me.id) !== undefined
     const members = db.participants.filter((item) => item.group_id === groupId).sort(oldestFirst)
 
     const groupExpenses = () => db.expenses.filter((item) => item.group_id === groupId)
+
+    if (resource === 'members') {
+      if (!exists) return groupNotFound()
+      return handleMembers(db, groupId, rawItemId, method, init.body, me, limiter, persist)
+    }
 
     if (resource === 'balances') {
       if (!exists) return groupNotFound()
@@ -364,8 +339,8 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
       const index = db.expenses.indexOf(current)
       if (!changes) {
         db.expenses.splice(index, 1)
-        save()
-        return new Response(null, { status: 204 })
+        persist()
+        return noContent()
       }
       // Sem lista nova, continuam as pessoas que já dividem.
       const split = changes.split ?? current.shares.map((share) => share.participant_id)
@@ -381,7 +356,7 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
         version: current.version + 1,
       }
       db.expenses[index] = updated
-      save()
+      persist()
       return json(200, updated)
     }
 
@@ -405,7 +380,7 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
         created_at: timestamp(db),
       }
       db.participants.push(participant)
-      save()
+      persist()
       return json(201, participant)
     }
 
@@ -438,7 +413,7 @@ export function createMockApi(storage: MockStorage, { delayMs = 0 } = {}) {
       version: 1,
     }
     db.expenses.push(expense)
-    save()
+    persist()
     return json(201, expense)
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { memoryStorage } from '../test/utils'
+import { signedInStorage } from '../test/utils'
 import { createMockApi } from './mock'
 
 const URL_BASE = 'http://localhost:8000'
@@ -7,7 +7,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const UNKNOWN_ID = '3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10'
 
 function setup() {
-  const api = createMockApi(memoryStorage())
+  const api = createMockApi(signedInStorage())
   async function call(method: string, path: string, body?: string) {
     const response = await api(`${URL_BASE}${path}`, { method, body })
     return { status: response.status, body: await response.json() }
@@ -27,6 +27,7 @@ describe('API simulada segue o contrato', () => {
       id: expect.stringMatching(UUID),
       name: 'Viagem de férias',
       created_at: expect.stringMatching(/Z$/),
+      role: 'owner',
     })
   })
 

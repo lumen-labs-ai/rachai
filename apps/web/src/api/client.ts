@@ -4,14 +4,17 @@ import { ApiError, GENERIC_ERROR_MESSAGE } from './errors'
 import type {
   Balance,
   Balances,
+  Credentials,
   ErrorBody,
   Expense,
   ExpenseChanges,
   Group,
+  Member,
   NewExpense,
   Participant,
   Share,
   Transfer,
+  User,
 } from './types'
 
 export const REQUEST_TIMEOUT_MS = 10_000
@@ -39,8 +42,22 @@ function hasIntegers(value: unknown, keys: string[]): boolean {
   return isRecord(value) && keys.every((key) => Number.isInteger(value[key]))
 }
 
+function isRole(value: unknown): boolean {
+  return value === 'owner' || value === 'member'
+}
+
 function isGroup(value: unknown): value is Group {
-  return hasStrings(value, ['id', 'name', 'created_at'])
+  return isRecord(value) && hasStrings(value, ['id', 'name', 'created_at']) && isRole(value.role)
+}
+
+function isUser(value: unknown): value is User {
+  return hasStrings(value, ['id', 'email', 'created_at'])
+}
+
+function isMember(value: unknown): value is Member {
+  return (
+    isRecord(value) && hasStrings(value, ['user_id', 'email', 'created_at']) && isRole(value.role)
+  )
 }
 
 function isParticipant(value: unknown): value is Participant {
@@ -124,6 +141,8 @@ async function request<T>(
   const init: RequestInit = {
     method,
     signal: controller.signal,
+    // Envia e recebe o cookie da sessão, mesmo com a API em outra porta.
+    credentials: 'include',
     ...(body === undefined
       ? {}
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
@@ -167,6 +186,39 @@ const participantsPath = (groupId: string) => `${groupPath(groupId)}/participant
 const expensesPath = (groupId: string) => `${groupPath(groupId)}/expenses`
 const expensePath = (groupId: string, expenseId: string) =>
   `${expensesPath(groupId)}/${encodeURIComponent(expenseId)}`
+
+export function register(credentials: Credentials): Promise<User> {
+  return request('/auth/register', isUser, { method: 'POST', body: credentials })
+}
+
+export function login(credentials: Credentials): Promise<User> {
+  return request('/auth/login', isUser, { method: 'POST', body: credentials })
+}
+
+export function logout(): Promise<void> {
+  return request('/auth/logout', isNoContent, { method: 'POST' })
+}
+
+export function getMe(): Promise<User> {
+  return request('/auth/me', isUser)
+}
+
+const membersPath = (groupId: string) => `${groupPath(groupId)}/members`
+
+export async function listMembers(groupId: string): Promise<Member[]> {
+  return (await request(membersPath(groupId), isListOf(isMember))).items
+}
+
+export function addMember(groupId: string, email: string): Promise<Member> {
+  return request(membersPath(groupId), isMember, { method: 'POST', body: { email } })
+}
+
+/** Remove um membro; com a própria conta, sai do grupo. */
+export function removeMember(groupId: string, userId: string): Promise<void> {
+  return request(`${membersPath(groupId)}/${encodeURIComponent(userId)}`, isNoContent, {
+    method: 'DELETE',
+  })
+}
 
 export async function listGroups(): Promise<Group[]> {
   return (await request('/groups', isListOf(isGroup))).items

@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
 import App from '../App'
 import { createMockApi } from '../api/mock'
+import { signInMock } from '../api/mockAccounts'
 import { createQueryClient } from '../api/queryClient'
 
 export function memoryStorage() {
@@ -15,6 +16,13 @@ export function memoryStorage() {
   }
 }
 
+/** Armazenamento da API simulada já com uma conta (ana@exemplo.com) na sessão. */
+export function signedInStorage() {
+  const storage = memoryStorage()
+  signInMock(storage)
+  return storage
+}
+
 type Handler = (
   url: string,
   init: RequestInit,
@@ -22,9 +30,10 @@ type Handler = (
 
 /**
  * Instala a API simulada como `fetch`. `intercept` responde no lugar dela quando
- * devolve algo, para simular falhas e esperas.
+ * devolve algo, para simular falhas e esperas. Para começar sem sessão, passe
+ * `memoryStorage()`.
  */
-export function stubApi(intercept?: Handler, storage = memoryStorage()) {
+export function stubApi(intercept?: Handler, storage = signedInStorage()) {
   const api = createMockApi(storage)
   const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
     return (await intercept?.(url, init)) ?? api(url, init)

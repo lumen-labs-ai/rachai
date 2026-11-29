@@ -17,13 +17,19 @@ async function openGroup(intercept?: Parameters<typeof stubApi>[0], members: str
   const api = stubApi(intercept)
   const group = await api.seed('/groups', 'Churrasco')
   for (const name of members) await api.seed(`/groups/${group.id}/participants`, name)
-  return { api, group, ...renderApp(`/grupos/${group.id}`) }
+  const view = renderApp(`/grupos/${group.id}`)
+  // A tela aparece depois de a sessão ser conferida.
+  await screen.findByLabelText('Nome do participante')
+  return { api, group, ...view }
 }
 
 describe('Tela do grupo', () => {
   it('mostra carregando, o nome do grupo e a lista vazia', async () => {
-    await openGroup()
+    let release = () => {}
+    const wait = new Promise<void>((resolve) => (release = resolve))
+    await openGroup((url) => (isParticipants(url) ? wait.then(() => undefined) : undefined))
     expect(screen.getByText('Carregando participantes…')).toBeInTheDocument()
+    release()
     expect(await screen.findByRole('heading', { level: 1, name: 'Churrasco' })).toBeInTheDocument()
     expect(await screen.findByText(/Ninguém no grupo ainda/)).toBeInTheDocument()
   })
@@ -132,25 +138,31 @@ describe('Tela do grupo', () => {
     expect(await screen.findByText(/Ninguém no grupo ainda/)).toBeInTheDocument()
   })
 
+  it('volta para a lista sem ficar buscando o grupo que não existe', async () => {
+    const api = stubApi()
+    renderApp(`/grupos/${UNKNOWN_ID}`)
+    await screen.findByText(/Grupo não encontrado\./)
+    await screen.findByText(/Nenhum grupo ainda/)
+    // Tempo para uma repetição aparecer, se houvesse.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(api.fetchMock.mock.calls.filter(([url]) => isParticipants(url))).toHaveLength(1)
+  })
+
   it('avisa que o grupo não existe', async () => {
     stubApi()
     renderApp(`/grupos/${UNKNOWN_ID}`)
 
-    expect(
-      await screen.findByRole('heading', { name: 'Grupo não encontrado' }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('Este grupo não existe.')
+    expect(await screen.findByText(/Grupo não encontrado\. Ele não existe ou você não tem acesso/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Grupos' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Nome do participante')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Voltar para os grupos' })).toBeInTheDocument()
   })
 
   it('trata identificador inválido no endereço como grupo não encontrado', async () => {
     stubApi()
     renderApp('/grupos/abc')
 
-    expect(
-      await screen.findByRole('heading', { name: 'Grupo não encontrado' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Grupo não encontrado\. Ele não existe ou você não tem acesso/)).toBeInTheDocument()
   })
 
   it('avisa que o grupo não existe se ele sumir antes de adicionar', async () => {
@@ -164,8 +176,6 @@ describe('Tela do grupo', () => {
     removed = true
     await user.type(input(), 'Ana{Enter}')
 
-    expect(
-      await screen.findByRole('heading', { name: 'Grupo não encontrado' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Grupo não encontrado\. Ele não existe ou você não tem acesso/)).toBeInTheDocument()
   })
 })

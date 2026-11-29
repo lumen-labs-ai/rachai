@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { memoryStorage } from '../test/utils'
+import { signedInStorage } from '../test/utils'
 import { createMockApi, MOCK_STORAGE_KEY } from './mock'
 import { computeBalances, suggestTransfers } from './mockBalances'
 import type { Expense } from './types'
@@ -7,7 +7,7 @@ import type { Expense } from './types'
 const UNKNOWN_ID = '3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10'
 
 async function setup() {
-  const storage = memoryStorage()
+  const storage = signedInStorage()
   const api = createMockApi(storage)
   async function call(method: string, path: string, body?: object | string) {
     const response = await api(`http://localhost:8000${path}`, {

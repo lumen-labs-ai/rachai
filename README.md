@@ -68,8 +68,9 @@ npm ci
 npm run dev:mock
 ```
 
-Abra <http://localhost:5173>. Os dados são simulados conforme o contrato e ficam
-salvos só no navegador. A tela mostra um aviso enquanto esse modo está ligado.
+Abra <http://localhost:5173> e crie uma conta fictícia. Os dados são simulados conforme o
+contrato e ficam salvos só no navegador. A tela mostra um aviso enquanto esse modo está
+ligado.
 
 ## Testes e lint
 

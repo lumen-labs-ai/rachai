@@ -19,8 +19,31 @@ export class ApiError extends Error {
   }
 }
 
+// Textos da tela, escolhidos pelo `code`. A `message` da API só aparece para código que a
+// tela não conhece.
+const TEXTS: Record<string, string> = {
+  invalid_credentials: 'E-mail ou senha incorretos.',
+  email_taken: 'Já existe uma conta com este e-mail.',
+  too_many_attempts: 'Muitas tentativas. Tente de novo em alguns minutos.',
+  origin_not_allowed:
+    'A API não aceitou o endereço usado para abrir o Rachaí. Abra pelo endereço configurado.',
+  group_not_found: 'Grupo não encontrado.',
+  owner_required: 'Só o dono do grupo pode fazer isso.',
+  user_not_found: 'Não encontramos conta com este e-mail.',
+  already_member: 'Esta conta já faz parte do grupo.',
+  member_not_found: 'Esta pessoa já não faz parte do grupo.',
+  owner_cannot_leave: 'O dono não pode sair do grupo nem ser removido.',
+  participant_name_taken: 'Já existe um participante com esse nome no grupo.',
+  payload_too_large: 'A requisição é grande demais.',
+}
+
 export function errorMessage(error: unknown): string {
-  return error instanceof ApiError ? error.message : GENERIC_ERROR_MESSAGE
+  if (!(error instanceof ApiError)) return GENERIC_ERROR_MESSAGE
+  return TEXTS[error.code] ?? error.message
+}
+
+export function hasCode(error: unknown, code: string): boolean {
+  return error instanceof ApiError && error.code === code
 }
 
 /**

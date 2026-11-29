@@ -348,7 +348,7 @@ describe('Editar despesa', () => {
   it('avisa que o grupo não existe se ele sumir antes de salvar', async () => {
     let removed = false
     const { user } = await openExpense((url) =>
-      removed && !url.endsWith('/groups') && !url.endsWith('/health')
+      removed && !url.endsWith('/groups') && !url.endsWith('/health') && !url.includes('/auth/')
         ? apiError(404, 'group_not_found', 'Grupo não encontrado.')
         : undefined,
     )
@@ -357,9 +357,7 @@ describe('Editar despesa', () => {
 
     await user.click(save())
 
-    expect(
-      await screen.findByRole('heading', { name: 'Grupo não encontrado' }),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/Grupo não encontrado\. Ele não existe ou você não tem acesso/)).toBeInTheDocument()
   })
 })
 

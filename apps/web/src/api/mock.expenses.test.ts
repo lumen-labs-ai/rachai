@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { memoryStorage } from '../test/utils'
+import { signedInStorage } from '../test/utils'
 import { createMockApi, MOCK_STORAGE_KEY } from './mock'
 import type { Expense } from './types'
 
 const UNKNOWN_ID = '3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10'
 
 async function setup(people = 'ABC') {
-  const api = createMockApi(memoryStorage())
+  const api = createMockApi(signedInStorage())
   async function call(method: string, path: string, body?: object) {
     const response = await api(`http://localhost:8000${path}`, {
       method,
@@ -126,8 +126,12 @@ describe('despesas na API simulada seguem o contrato', () => {
   })
 
   it('lê dados salvos antes de existirem despesas', async () => {
-    const storage = memoryStorage()
-    storage.setItem(MOCK_STORAGE_KEY, JSON.stringify({ groups: [], participants: [] }))
+    const storage = signedInStorage()
+    const { users, session } = JSON.parse(storage.getItem(MOCK_STORAGE_KEY)!)
+    storage.setItem(
+      MOCK_STORAGE_KEY,
+      JSON.stringify({ users, session, groups: [], participants: [] }),
+    )
     const api = createMockApi(storage)
 
     const response = await api('http://localhost:8000/groups', {

@@ -62,7 +62,7 @@ servidor) e Vitest com Testing Library (testes).
 
 | Pasta em `apps/web/src` | Responsabilidade |
 | --- | --- |
-| `pages/` | uma tela por rota: `/` (grupos), `/grupos/:groupId` (participantes), `/grupos/:groupId/despesas` (lançar, editar e excluir) e `/grupos/:groupId/saldos` (saldos) |
+| `pages/` | uma tela por rota: `/entrar` e `/cadastrar`; com sessão, `/` (grupos da conta), `/grupos/:groupId` (participantes), `/grupos/:groupId/despesas` (lançar, editar e excluir), `/grupos/:groupId/saldos` (saldos) e `/grupos/:groupId/membros` (membros) |
 | `components/` | partes reaproveitadas das telas |
 | `api/` | chamadas, tipos, erros, consultas e a API simulada |
 | `lib/` | funções sem interface, como a conferência de nomes e a [conversão de reais](api.md#valores-em-reais-na-tela) |
