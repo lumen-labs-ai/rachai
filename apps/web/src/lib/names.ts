@@ -2,6 +2,8 @@
 export const GROUP_NAME_MAX = 80
 export const PARTICIPANT_NAME_MAX = 50
 export const DESCRIPTION_MAX = 100
+/** Limite do texto como foi digitado, contando espaços ("Texto bruto" no contrato). */
+export const RAW_TEXT_MAX = 1000
 
 /** Normaliza como a API: NFC, sem espaços nas pontas e um espaço por sequência. */
 export function normalizeName(value: string): string {
@@ -18,6 +20,10 @@ export function textError(
   requiredMessage: string,
   subject = 'O nome',
 ): string | null {
+  // O texto bruto é conferido antes de normalizar, como na API.
+  if ([...value].length > RAW_TEXT_MAX) {
+    return `${subject} pode ter no máximo 1.000 caracteres, contando espaços.`
+  }
   const text = normalizeName(value)
   if (!text) return requiredMessage
   // Conta caracteres Unicode: `text.length` contaria um emoji como 2 ou mais.

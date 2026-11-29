@@ -5,17 +5,21 @@ import {
   checkHealth,
   createExpense,
   createGroup,
+  deleteExpense,
+  getBalances,
   listExpenses,
   listGroups,
   listParticipants,
+  updateExpense,
 } from './client'
-import type { Expense, Group, NewExpense, Participant } from './types'
+import type { Expense, ExpenseChanges, Group, NewExpense, Participant } from './types'
 
 export const queryKeys = {
   health: ['health'] as const,
   groups: ['groups'] as const,
   participants: (groupId: string) => ['groups', groupId, 'participants'] as const,
   expenses: (groupId: string) => ['groups', groupId, 'expenses'] as const,
+  balances: (groupId: string) => ['groups', groupId, 'balances'] as const,
 }
 
 export function useHealth() {
@@ -40,11 +44,27 @@ export function useExpenses(groupId: string) {
   })
 }
 
+export function useBalances(groupId: string) {
+  return useQuery({
+    queryKey: queryKeys.balances(groupId),
+    queryFn: () => getBalances(groupId),
+  })
+}
+
+// Os saldos mudam com as despesas. Apaga os guardados, para a tela não mostrar valor velho.
+function useResetBalances(groupId: string) {
+  const queryClient = useQueryClient()
+  return () => {
+    void queryClient.resetQueries({ queryKey: queryKeys.balances(groupId), exact: true })
+  }
+}
+
 // Coloca o item criado na lista na hora e depois confere com a API.
 function useCreateInList<T extends { id: string }, Input = string>(
   queryKey: QueryKey,
   create: (input: Input) => Promise<T>,
   insert: (list: T[], created: T) => T[],
+  onSettled?: () => void,
 ) {
   const queryClient = useQueryClient()
   // `exact`: a chave dos grupos é o começo da chave dos participantes.
@@ -52,6 +72,7 @@ function useCreateInList<T extends { id: string }, Input = string>(
 
   return useMutation({
     mutationFn: create,
+    onSettled,
     onSuccess: async (created) => {
       // Uma busca em andamento poderia devolver a lista sem o item novo.
       await queryClient.cancelQueries(filter)
@@ -90,27 +111,63 @@ export function useAddParticipant(groupId: string) {
 }
 
 export function useCreateExpense(groupId: string) {
+  const resetBalances = useResetBalances(groupId)
   // A API lista da despesa mais nova para a mais antiga.
   return useCreateInList<Expense, NewExpense>(
     queryKeys.expenses(groupId),
     (expense) => createExpense(groupId, expense),
     (list, created) => [created, ...list],
+    resetBalances,
   )
 }
 
-/** Busca as despesas de novo, do zero. Devolve se a lista chegou. */
-export function useReloadExpenses(groupId: string) {
-  const queryClient = useQueryClient()
+// Editar e excluir: os saldos mudam mesmo quando a resposta não chega.
+export function useUpdateExpense(groupId: string) {
+  const resetBalances = useResetBalances(groupId)
+  return useMutation({
+    mutationFn: ({ id, changes }: { id: string; changes: ExpenseChanges }) =>
+      updateExpense(groupId, id, changes),
+    onSettled: resetBalances,
+  })
+}
 
-  return async () => {
-    const filter = { queryKey: queryKeys.expenses(groupId), exact: true }
-    // Uma busca iniciada antes poderia devolver a lista antiga.
+export function useDeleteExpense(groupId: string) {
+  const resetBalances = useResetBalances(groupId)
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) =>
+      deleteExpense(groupId, id, version),
+    onSettled: resetBalances,
+  })
+}
+
+/** Ajustes na lista de despesas guardada. */
+export function useExpenseList(groupId: string) {
+  const queryClient = useQueryClient()
+  const queryKey = queryKeys.expenses(groupId)
+  const filter = { queryKey, exact: true }
+
+  // Muda a lista na hora e depois confere com a API.
+  async function change(update: (list: Expense[]) => Expense[]) {
+    // Uma busca em andamento poderia desfazer a mudança.
     await queryClient.cancelQueries(filter)
-    try {
-      await queryClient.refetchQueries(filter, { throwOnError: true })
-      return true
-    } catch {
-      return false
-    }
+    queryClient.setQueryData<Expense[]>(queryKey, (list) => list && update(list))
+    void queryClient.invalidateQueries(filter)
+  }
+
+  return {
+    replace: (changed: Expense) =>
+      change((list) => list.map((item) => (item.id === changed.id ? changed : item))),
+    remove: (id: string) => change((list) => list.filter((item) => item.id !== id)),
+    /** Busca as despesas de novo, do zero. Devolve `null` se a lista não chegou. */
+    reload: async (): Promise<Expense[] | null> => {
+      // Uma busca iniciada antes poderia devolver a lista antiga.
+      await queryClient.cancelQueries(filter)
+      try {
+        await queryClient.refetchQueries(filter, { throwOnError: true })
+        return queryClient.getQueryData<Expense[]>(queryKey) ?? null
+      } catch {
+        return null
+      }
+    },
   }
 }

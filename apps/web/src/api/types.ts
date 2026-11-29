@@ -25,6 +25,8 @@ export interface Expense {
   paid_by_id: string
   shares: Share[]
   created_at: string
+  /** Sobe a cada edição. Vai junto ao editar ou excluir. */
+  version: number
 }
 
 export interface NewExpense {
@@ -33,6 +35,30 @@ export interface NewExpense {
   paid_by_id: string
   /** Ausente: todos os participantes que o grupo tem no momento. */
   split_between_ids?: string[]
+}
+
+/** Na edição, `split_between_ids` ausente mantém as pessoas que já estão na divisão. */
+export interface ExpenseChanges extends NewExpense {
+  version: number
+}
+
+export interface Balance {
+  participant_id: string
+  paid_cents: number
+  share_cents: number
+  /** Positivo: tem a receber. Negativo: deve. */
+  balance_cents: number
+}
+
+export interface Transfer {
+  from_participant_id: string
+  to_participant_id: string
+  amount_cents: number
+}
+
+export interface Balances {
+  balances: Balance[]
+  transfers: Transfer[]
 }
 
 export interface FieldError {

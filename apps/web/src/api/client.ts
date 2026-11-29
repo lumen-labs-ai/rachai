@@ -1,7 +1,18 @@
 // Único ponto do web que conhece as URLs e o formato das respostas da API.
 import { API_URL } from '../config'
 import { ApiError, GENERIC_ERROR_MESSAGE } from './errors'
-import type { ErrorBody, Expense, Group, NewExpense, Participant, Share } from './types'
+import type {
+  Balance,
+  Balances,
+  ErrorBody,
+  Expense,
+  ExpenseChanges,
+  Group,
+  NewExpense,
+  Participant,
+  Share,
+  Transfer,
+} from './types'
 
 export const REQUEST_TIMEOUT_MS = 10_000
 
@@ -24,6 +35,10 @@ function hasStrings(value: unknown, keys: string[]): boolean {
   return isRecord(value) && keys.every((key) => typeof value[key] === 'string')
 }
 
+function hasIntegers(value: unknown, keys: string[]): boolean {
+  return isRecord(value) && keys.every((key) => Number.isInteger(value[key]))
+}
+
 function isGroup(value: unknown): value is Group {
   return hasStrings(value, ['id', 'name', 'created_at'])
 }
@@ -44,9 +59,33 @@ function isExpense(value: unknown): value is Expense {
   return (
     isRecord(value) &&
     hasStrings(value, ['id', 'group_id', 'description', 'paid_by_id', 'created_at']) &&
-    Number.isInteger(value.amount_cents) &&
+    hasIntegers(value, ['amount_cents', 'version']) &&
     Array.isArray(value.shares) &&
     value.shares.every(isShare)
+  )
+}
+
+function isBalance(value: unknown): value is Balance {
+  return (
+    hasStrings(value, ['participant_id']) &&
+    hasIntegers(value, ['paid_cents', 'share_cents', 'balance_cents'])
+  )
+}
+
+function isTransfer(value: unknown): value is Transfer {
+  return (
+    hasStrings(value, ['from_participant_id', 'to_participant_id']) &&
+    hasIntegers(value, ['amount_cents'])
+  )
+}
+
+function isBalances(value: unknown): value is Balances {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.balances) &&
+    value.balances.every(isBalance) &&
+    Array.isArray(value.transfers) &&
+    value.transfers.every(isTransfer)
   )
 }
 
@@ -69,29 +108,32 @@ function isErrorBody(value: unknown): value is ErrorBody {
   )
 }
 
-/** Faz um GET, ou um POST quando há `body`. Toda falha vira `ApiError`. */
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  body?: unknown
+}
+
+/** Faz a requisição e devolve o corpo de sucesso. Toda falha vira `ApiError`. */
 async function request<T>(
   path: string,
-  isExpected: (value: unknown) => value is T,
-  body?: unknown,
+  isExpected: (value: unknown, status: number) => value is T,
+  { method = 'GET', body }: RequestOptions = {},
 ): Promise<T> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
-  const init: RequestInit =
-    body === undefined
-      ? { method: 'GET', signal: controller.signal }
-      : {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        }
+  const init: RequestInit = {
+    method,
+    signal: controller.signal,
+    ...(body === undefined
+      ? {}
+      : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  }
 
   let response: Response
   let data: unknown
   try {
     response = await transport(`${API_URL}${path}`, init)
-    // Corpo que não é JSON conta como resposta fora do formato.
+    // Sem corpo (204) ou corpo que não é JSON: `undefined`.
     data = await response.json().catch(() => undefined)
   } catch {
     throw new ApiError(null, 'network_error', GENERIC_ERROR_MESSAGE)
@@ -99,26 +141,39 @@ async function request<T>(
     clearTimeout(timeout)
   }
 
-  if (response.ok && isExpected(data)) return data
+  const { ok, status } = response
+  if (ok && isExpected(data, status)) return data
 
-  if (!response.ok && isErrorBody(data)) {
+  if (!ok && isErrorBody(data)) {
     const { code, message, fields } = data.error
-    throw new ApiError(response.status, code, message, fields)
+    throw new ApiError(status, code, message, fields)
   }
 
-  throw new ApiError(response.status, 'unexpected_response', GENERIC_ERROR_MESSAGE)
+  // Um 413 pode vir sem o corpo do contrato: ainda é uma recusa clara.
+  if (status === 413) {
+    throw new ApiError(status, 'payload_too_large', 'A requisição é grande demais.')
+  }
+
+  throw new ApiError(status, 'unexpected_response', GENERIC_ERROR_MESSAGE)
+}
+
+/** Resposta `204`, sem corpo. */
+function isNoContent(value: unknown, status: number): value is undefined {
+  return status === 204 && value === undefined
 }
 
 const groupPath = (groupId: string) => `/groups/${encodeURIComponent(groupId)}`
 const participantsPath = (groupId: string) => `${groupPath(groupId)}/participants`
 const expensesPath = (groupId: string) => `${groupPath(groupId)}/expenses`
+const expensePath = (groupId: string, expenseId: string) =>
+  `${expensesPath(groupId)}/${encodeURIComponent(expenseId)}`
 
 export async function listGroups(): Promise<Group[]> {
   return (await request('/groups', isListOf(isGroup))).items
 }
 
 export function createGroup(name: string): Promise<Group> {
-  return request('/groups', isGroup, { name })
+  return request('/groups', isGroup, { method: 'POST', body: { name } })
 }
 
 export async function listParticipants(groupId: string): Promise<Participant[]> {
@@ -126,7 +181,7 @@ export async function listParticipants(groupId: string): Promise<Participant[]> 
 }
 
 export function addParticipant(groupId: string, name: string): Promise<Participant> {
-  return request(participantsPath(groupId), isParticipant, { name })
+  return request(participantsPath(groupId), isParticipant, { method: 'POST', body: { name } })
 }
 
 export async function listExpenses(groupId: string): Promise<Expense[]> {
@@ -134,7 +189,25 @@ export async function listExpenses(groupId: string): Promise<Expense[]> {
 }
 
 export function createExpense(groupId: string, expense: NewExpense): Promise<Expense> {
-  return request(expensesPath(groupId), isExpense, expense)
+  return request(expensesPath(groupId), isExpense, { method: 'POST', body: expense })
+}
+
+export function updateExpense(
+  groupId: string,
+  expenseId: string,
+  changes: ExpenseChanges,
+): Promise<Expense> {
+  return request(expensePath(groupId, expenseId), isExpense, { method: 'PUT', body: changes })
+}
+
+export function deleteExpense(groupId: string, expenseId: string, version: number): Promise<void> {
+  return request(`${expensePath(groupId, expenseId)}?version=${version}`, isNoContent, {
+    method: 'DELETE',
+  })
+}
+
+export function getBalances(groupId: string): Promise<Balances> {
+  return request(`${groupPath(groupId)}/balances`, isBalances)
 }
 
 export async function checkHealth(): Promise<true> {

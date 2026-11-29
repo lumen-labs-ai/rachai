@@ -444,6 +444,7 @@ describe('Despesas do grupo', () => {
                 { participant_id: 'Bia', share_cents: 0 },
               ],
               created_at: '2026-12-01T10:00:00Z',
+              version: 1,
             },
           ],
         })

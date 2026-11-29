@@ -114,6 +114,20 @@ describe('Tela de grupos', () => {
     expect(api.posts()).toHaveLength(0)
   })
 
+  it('recusa mais de 1.000 caracteres brutos, mesmo que quase tudo seja espaço', async () => {
+    const api = stubApi()
+    const { user } = renderApp()
+
+    await user.click(input())
+    await user.paste(`Ana${' '.repeat(998)}`)
+    await user.click(button())
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'O nome pode ter no máximo 1.000 caracteres, contando espaços.',
+    )
+    expect(api.posts()).toHaveLength(0)
+  })
+
   it('aceita 80 emojis, contados como 80 caracteres', async () => {
     const api = stubApi()
     const { user } = renderApp()
