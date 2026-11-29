@@ -168,7 +168,7 @@ def test_rejects_missing_body(client: TestClient) -> None:
         b"name=Ana",
         b'{"name": "Ana"} extra',
         b'{"name": "\xff"}',  # não é UTF-8
-        b"[" * 100_000,  # aninhado demais para ser lido
+        b"[" * 60_000,  # aninhado demais para ser lido
     ],
 )
 def test_rejects_invalid_json(client: TestClient, content: bytes) -> None:

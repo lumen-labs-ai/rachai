@@ -5,9 +5,10 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
+from app import errors
 from app.main import app
 from app.services import groups as groups_service
-from tests.helpers import assert_error
+from tests.helpers import assert_error, assert_field_errors
 
 WEB_ORIGIN = "http://localhost:5173"
 
@@ -96,6 +97,18 @@ def test_error_response_has_cors_header() -> None:
     assert response.headers["access-control-allow-origin"] == WEB_ORIGIN
 
 
+def test_missing_field_without_its_own_message_is_still_a_400(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(errors.MISSING_MESSAGES, "name")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@127.0.0.1:1/x")
+
+    response = client.post("/groups", json={})
+
+    assert_field_errors(response, {"name": "required"})
+    assert response.json()["error"]["fields"][0]["message"] == "Campo obrigatório."
+
+
 def test_docs_show_400_instead_of_422() -> None:
     for _ in range(2):  # a segunda vez usa o resultado guardado
         schema = client.get("/openapi.json").json()
@@ -106,14 +119,14 @@ def test_docs_show_400_instead_of_422() -> None:
         for method, operation in operations.items()
     }
     assert responses == {
-        ("/groups", "post"): {"201", "400"},
+        ("/groups", "post"): {"201", "400", "413"},
         ("/groups", "get"): {"200"},
-        ("/groups/{group_id}/participants", "post"): {"201", "400", "404", "409"},
+        ("/groups/{group_id}/participants", "post"): {"201", "400", "404", "409", "413"},
         ("/groups/{group_id}/participants", "get"): {"200", "400", "404"},
-        ("/groups/{group_id}/expenses", "post"): {"201", "400", "404"},
+        ("/groups/{group_id}/expenses", "post"): {"201", "400", "404", "413"},
         ("/groups/{group_id}/expenses", "get"): {"200", "400", "404"},
         ("/groups/{group_id}/balances", "get"): {"200", "400", "404"},
-        ("/groups/{group_id}/expenses/{expense_id}", "put"): {"200", "400", "404", "409"},
+        ("/groups/{group_id}/expenses/{expense_id}", "put"): {"200", "400", "404", "409", "413"},
         ("/groups/{group_id}/expenses/{expense_id}", "delete"): {"204", "400", "404", "409"},
         ("/health", "get"): {"200"},
     }
