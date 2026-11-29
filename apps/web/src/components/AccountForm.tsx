@@ -167,7 +167,7 @@ export function AccountForm({ mode, mutation }: AccountFormProps) {
         </div>
         {registering && (
           <p id={help} className="text-sm text-slate-600">
-            De 15 a 128 caracteres. Uma frase serve, e pode ter espaços.
+            De 5 a 128 caracteres. Não precisa ser complexa, e pode ter espaços.
           </p>
         )}
         {fieldError('password')}

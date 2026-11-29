@@ -333,7 +333,8 @@ da implementação, para backend e frontend trabalharem em paralelo.
 - Repositório público: nenhum segredo ou dado pessoal versionado.
 - Senhas somente como hash **Argon2id**, com `argon2-cffi`: memória de
   19456 KiB, 2 iterações e paralelismo 1. Se os parâmetros mudarem, o hash é refeito no
-  login. Para e-mail inexistente, confira a senha contra um hash falso fixo.
+  login. Para e-mail inexistente, confira a senha contra um hash falso fixo. O tamanho
+  aceito no cadastro é o do [ADR 0012](adr/0012-tamanho-minimo-da-senha.md).
 - Sessão opaca em cookie, conferência de origem e limite de tentativas conforme o
   [contrato](api.md#autenticação). Não há chave secreta de assinatura a guardar.
 - O limite de tentativas fica em uma classe na memória da API, com trava, e a API roda em um
@@ -381,6 +382,7 @@ registrada em um ADR.
 | [0009](adr/0009-acesso-por-grupo.md) | Acesso por grupo, com dono e membros |
 | [0010](adr/0010-pagamentos.md) | Pagamentos registrados, limitados ao que está em aberto e desfeitos sem apagar |
 | [0011](adr/0011-editar-e-excluir-grupos-e-participantes.md) | Exclusão lógica de grupo e exclusão de participante sem uso |
+| [0012](adr/0012-tamanho-minimo-da-senha.md) | Senha de 5 a 128 caracteres para o uso local (substitui a regra de tamanho do 0008) |
 
 Para uma decisão nova, crie `docs/adr/NNNN-titulo-curto.md` com número sequencial e as
 seções Status, Contexto, Decisão e Consequências. Um ADR aceito não é reescrito: um novo

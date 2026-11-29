@@ -47,7 +47,7 @@ describe('contas na API simulada', () => {
   it.each([
     ['ana@exemplo', PASSWORD, 'email:invalid_format'],
     ['joão@exemplo.com', PASSWORD, 'email:invalid_format'],
-    ['ana@exemplo.com', 'a'.repeat(14), 'password:too_short'],
+    ['ana@exemplo.com', 'a'.repeat(4), 'password:too_short'],
     ['ana@exemplo.com', 'a'.repeat(129), 'password:too_long'],
     ['ana@exemplo.com', ' '.repeat(20), 'password:required'],
     ['', PASSWORD, 'email:required'],
@@ -58,10 +58,10 @@ describe('contas na API simulada', () => {
     expect(codes(body)).toEqual([expected])
   })
 
-  it('aceita 15 e 128 caracteres e recusa e-mail repetido', async () => {
+  it('aceita 5 e 128 caracteres e recusa e-mail repetido', async () => {
     const { register } = setup()
 
-    expect((await register('a@exemplo.com', 'a'.repeat(15))).status).toBe(201)
+    expect((await register('a@exemplo.com', 'a'.repeat(5))).status).toBe(201)
     expect((await register('b@exemplo.com', 'a'.repeat(128))).status).toBe(201)
     expect((await register('A@exemplo.com')).body.error.code).toBe('email_taken')
   })
@@ -70,7 +70,7 @@ describe('contas na API simulada', () => {
     const { register, login } = setup()
     await register('ana@exemplo.com')
 
-    const wrong = await login('ana@exemplo.com', 'curta')
+    const wrong = await login('ana@exemplo.com', 'abc')
     const unknown = await login('nada', PASSWORD)
 
     expect(wrong.status).toBe(401)

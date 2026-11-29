@@ -220,7 +220,7 @@ describe('Criar conta', () => {
   it('cria a conta e já entra', async () => {
     const { user } = await openRegister()
     expect(password()).toHaveAttribute('autocomplete', 'new-password')
-    expect(password()).toHaveAccessibleDescription(/De 15 a 128 caracteres/)
+    expect(password()).toHaveAccessibleDescription(/De 5 a 128 caracteres/)
 
     await fill(user, 'Bia@Exemplo.com', PASSWORD)
     await user.click(submit('Criar conta'))
@@ -230,8 +230,8 @@ describe('Criar conta', () => {
   })
 
   it.each([
-    ['14 caracteres', 'a'.repeat(14), 'A senha precisa ter pelo menos 15 caracteres.'],
-    ['14 emojis', '🔑'.repeat(14), 'A senha precisa ter pelo menos 15 caracteres.'],
+    ['4 caracteres', 'a'.repeat(4), 'A senha precisa ter pelo menos 5 caracteres.'],
+    ['4 emojis', '🔑'.repeat(4), 'A senha precisa ter pelo menos 5 caracteres.'],
     ['129 caracteres', 'a'.repeat(129), 'A senha pode ter no máximo 128 caracteres.'],
     ['só espaços', ' '.repeat(20), 'Digite a senha.'],
   ])('recusa no campo a senha com %s, sem enviar', async (_label, secret, message) => {
@@ -247,9 +247,10 @@ describe('Criar conta', () => {
   })
 
   it.each([
-    ['15 caracteres', 'a'.repeat(15)],
+    ['5 caracteres', 'a'.repeat(5)],
+    ['só números', '12345'],
     ['128 caracteres', 'a'.repeat(128)],
-    ['15 emojis', '🔑'.repeat(15)],
+    ['5 emojis', '🔑'.repeat(5)],
     ['espaços nas pontas', '  frase com espacos  '],
   ])('aceita a senha com %s e a envia sem mudar', async (_label, secret) => {
     const { user, api } = await openRegister()
@@ -287,7 +288,7 @@ describe('Criar conta', () => {
 
   it.each([
     ['email', 'invalid_format', 'Digite um e-mail válido, como nome@exemplo.com.'],
-    ['password', 'too_short', 'A senha precisa ter pelo menos 15 caracteres.'],
+    ['password', 'too_short', 'A senha precisa ter pelo menos 5 caracteres.'],
     ['password', 'too_long', 'A senha pode ter no máximo 128 caracteres.'],
     ['password', 'invalid_characters', 'A senha tem caracteres não permitidos.'],
     ['password', 'codigo_novo', 'Mensagem da API.'],

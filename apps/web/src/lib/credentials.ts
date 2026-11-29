@@ -1,6 +1,6 @@
 // Regras de e-mail e senha de docs/api.md ("Contas"). Os códigos são os da API.
 export const EMAIL_MAX = 254
-export const PASSWORD_MIN = 15
+export const PASSWORD_MIN = 5
 export const PASSWORD_MAX = 128
 
 const EMAIL = /^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/

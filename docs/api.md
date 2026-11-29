@@ -65,16 +65,18 @@ respondem `401` (`not_authenticated`).
 | Campo | Regras no cadastro |
 | --- | --- |
 | `email` | texto; sem os espaços das pontas e em minúsculas; só ASCII, até 254 caracteres, no formato `^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$`; único |
-| `password` | texto de **15** a **128** caracteres (code points), depois de normalizado em Unicode NFC |
+| `password` | texto de **5** a **128** caracteres (code points), depois de normalizado em Unicode NFC |
 
 - A senha não é aparada, aceita espaços e qualquer caractere visível, e não tem regra de
   composição. Só espaços é `required`; caractere de controle ou surrogate é
   `invalid_characters`.
 - Guardada somente como hash Argon2id. A API nunca devolve nem registra a senha.
-- O mínimo de 15 é o do
+- O mínimo de **5** é uma decisão do dono do projeto para o uso local
+  ([ADR 0012](adr/0012-tamanho-minimo-da-senha.md)) e **precisa ser revisto antes de
+  publicar**: o
   [NIST SP 800-63B, seção 3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators),
-  para senha usada como único fator. A mesma seção também exige recusar senhas comuns ou
-  vazadas, por uma lista de bloqueio, o que o Rachaí **ainda não faz**.
+  pede 15 para senha usada como único fator. A mesma seção também exige recusar senhas
+  comuns ou vazadas, por uma lista de bloqueio, o que o Rachaí **ainda não faz**.
 - No login e na adição de membro, o e-mail passa pela mesma limpeza (espaços e
   minúsculas).
 
@@ -82,8 +84,8 @@ respondem `401` (`not_authenticated`).
 | --- | --- |
 | `"email": "  Ana@Exemplo.com "` | aceito como `ana@exemplo.com` |
 | `"email": "ana@exemplo"` ou `"joão@exemplo.com"` | `400`, `invalid_format` |
-| senha com 14 caracteres | `400`, `too_short` |
-| senha com 15 ou com 128 | aceita |
+| senha com 4 caracteres | `400`, `too_short` |
+| senha com 5 ou com 128 | aceita |
 | senha com 129 | `400`, `too_long` |
 
 ### Sessão
@@ -893,7 +895,7 @@ Requisição
 | Campo | Tipo | Obrigatório | Regras |
 | --- | --- | --- | --- |
 | `email` | texto | sim | [contas](#contas), até 254 |
-| `password` | texto | sim | [contas](#contas), de 15 a 128 |
+| `password` | texto | sim | [contas](#contas), de 5 a 128 |
 
 Resposta de sucesso: `201`, com o [cookie da sessão](#sessão)
 
