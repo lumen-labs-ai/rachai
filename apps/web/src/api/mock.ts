@@ -102,15 +102,13 @@ function checkText(
   if (value === undefined || value === null) return problem(field, 'required', 'Campo obrigatório.')
   if (typeof value !== 'string') return problem(field, 'invalid_type', 'Precisa ser texto.')
 
-  if ([...value].length > RAW_TEXT_MAX) {
-    return problem(field, 'too_long', `${subject} pode ter no máximo 1.000 caracteres.`)
-  }
+  // Como na API, o texto bruto longo demais recebe a mensagem do limite do campo.
+  const tooLong = () => problem(field, 'too_long', `${subject} pode ter no máximo ${max} caracteres.`)
+  if ([...value].length > RAW_TEXT_MAX) return tooLong()
 
   const normalized = normalizeName(value)
   if (!normalized) return problem(field, 'required', 'Campo obrigatório.')
-  if ([...normalized].length > max) {
-    return problem(field, 'too_long', `${subject} pode ter no máximo ${max} caracteres.`)
-  }
+  if ([...normalized].length > max) return tooLong()
   return normalized
 }
 
