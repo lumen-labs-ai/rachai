@@ -69,6 +69,19 @@ describe('Tela do grupo', () => {
     expect(api.posts()).toHaveLength(0)
   })
 
+  it('no texto bruto longo demais, cita o limite do participante', async () => {
+    const { user, api } = await openGroup()
+
+    await user.click(input())
+    await user.paste(`Ana${' '.repeat(998)}`)
+    await user.click(button())
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^O nome pode ter no máximo 50 caracteres\.$/,
+    )
+    expect(api.posts()).toHaveLength(0)
+  })
+
   it('mostra o erro de nome repetido, ignorando maiúsculas', async () => {
     const { user } = await openGroup(undefined, ['João'])
     await list()

@@ -232,6 +232,20 @@ describe('Despesas do grupo', () => {
     expect(api.posts()).toHaveLength(0)
   })
 
+  it('no texto bruto longo demais, cita o limite da descrição', async () => {
+    const { user, api } = await openExpenses()
+
+    await user.click(description())
+    await user.paste(`Pão${' '.repeat(998)}`)
+    await fill(user, '')
+    await user.click(button())
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^A descrição pode ter no máximo 100 caracteres\.$/,
+    )
+    expect(api.posts()).toHaveLength(0)
+  })
+
   it('mostra junto de cada campo os erros da API e libera o reenvio', async () => {
     const fields = [
       ['description', 'too_long', 'A descrição pode ter no máximo 100 caracteres.'],

@@ -114,7 +114,7 @@ describe('Tela de grupos', () => {
     expect(api.posts()).toHaveLength(0)
   })
 
-  it('recusa mais de 1.000 caracteres brutos, mesmo que quase tudo seja espaço', async () => {
+  it('no texto bruto longo demais, mesmo quase só espaços, cita o limite do campo', async () => {
     const api = stubApi()
     const { user } = renderApp()
 
@@ -123,7 +123,7 @@ describe('Tela de grupos', () => {
     await user.click(button())
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'O nome pode ter no máximo 1.000 caracteres, contando espaços.',
+      /^O nome pode ter no máximo 80 caracteres\.$/,
     )
     expect(api.posts()).toHaveLength(0)
   })
