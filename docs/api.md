@@ -260,8 +260,9 @@ Todo erro tratado pela API tem este corpo:
 
 - `code` é estável: a tela decide o que fazer por ele.
 - `message` é um texto em português que pode ser mostrado. Pode mudar sem aviso.
-- A tela pode ter textos próprios, escolhidos pelo `code`; mostra o `message` quando não
-  tem texto para aquele código.
+- A tela pode ter textos próprios, escolhidos pelo `code` e, nos erros de campo, pelo
+  campo e pelo `fields[].code`; mostra o `message` quando não tem texto para aquele
+  código.
 - `fields` está sempre presente; é uma lista vazia quando o erro não é de um campo.
 
 | Status | `error.code` | Quando |
@@ -589,7 +590,8 @@ confirmação antes.
 - Em grupo com algum [pagamento](#pagamentos) não desfeito, antes de salvar uma edição ou
   confirmar uma exclusão, avise: "Há pagamentos registrados neste grupo. Mudar despesas
   muda os saldos, e quem já pagou pode passar a ter a receber. Os pagamentos não mudam."
-  A tela não calcula o resultado antes.
+  A tela não calcula o resultado antes. Se a lista de pagamentos não carregar, mostre o
+  aviso mesmo assim.
 
 ## Editar e excluir grupos e participantes
 
@@ -633,8 +635,8 @@ Na tela, o texto do `participant_in_use` é
 ## Pagamentos
 
 Registram que um participante pagou outro, por fora do Rachaí: nenhum dinheiro é movido
-([ADR 0010](adr/0010-pagamentos.md)). "Marcar como paga" é registrar o pagamento de uma
-[transferência sugerida](#transferências-sugeridas).
+([ADR 0010](adr/0010-pagamentos.md)). Marcar uma dívida como paga é registrar o pagamento
+de uma [transferência sugerida](#transferências-sugeridas).
 
 - `from_participant_id` pagou `amount_cents` a `to_participant_id`. Os dois são
   participantes diferentes do grupo. O valor segue as [regras do valor](#valor), de 1 a
@@ -665,13 +667,14 @@ Exemplos, com saldos A `-584`, B `917` e C `-333`:
 
 ### Na tela
 
-- Em cada transferência sugerida, "Marcar como paga" abre uma confirmação com o valor, que
-  pode ser reduzido.
-- A lista de pagamentos mostra os desfeitos como tais e oferece "Desfazer", com
-  confirmação, nos demais.
-- Depois de registrar ou desfazer, recarregue pagamentos e saldos. No `409`, recarregue os
+- Em cada transferência sugerida, "Registrar pagamento" abre uma confirmação com o valor,
+  que pode ser reduzido.
+- A lista de pagamentos marca como "cancelado" os que foram desfeitos e oferece
+  "Cancelar pagamento", com confirmação, nos demais.
+- Depois de registrar ou cancelar, recarregue pagamentos e saldos. No `409`, recarregue os
   saldos antes de tentar de novo.
 - Sem resposta, recarregue a lista antes de permitir reenviar.
+- Logo antes de enviar, busque os pagamentos de novo; se a busca falhar, não envie.
 - Se já há um pagamento não desfeito com o mesmo pagador, recebedor e valor, avise e peça
   confirmação antes de enviar: a API aceita dois pagamentos parciais iguais que caibam na
   dívida. Não há chave de idempotência.
