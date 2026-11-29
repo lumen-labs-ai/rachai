@@ -4,7 +4,7 @@ import { useCancelPayment, usePaymentData } from '../api/queries'
 import type { Payment } from '../api/types'
 import { formatDateTime } from '../lib/dates'
 import { formatCents } from '../lib/money'
-import { useBusyConfirmation, useConfirmations } from './confirmation'
+import { useConfirmations } from './confirmation'
 import { ConfirmPanel } from './ConfirmPanel'
 import { ReloadWarning } from './ReloadWarning'
 import { styles } from './styles'
@@ -32,7 +32,6 @@ export function PaymentItem({ groupId, payment, nameOf, onFinished, onOpen }: Pa
   const text = `${formatCents(payment.amount_cents)} de ${nameOf(payment.from_participant_id)} para ${nameOf(payment.to_participant_id)}`
   const open = confirmations.current === key && !payment.canceled_at
   const pending = cancelPayment.isPending || gate.state === 'loading'
-  useBusyConfirmation(open && pending)
 
   function close() {
     confirmations.close(key)

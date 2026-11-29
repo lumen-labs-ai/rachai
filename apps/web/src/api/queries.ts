@@ -362,9 +362,11 @@ export function usePaymentData(groupId: string) {
   const queryClient = useQueryClient()
   const balancesKey = queryKeys.balances(groupId)
 
+  const reloadPayments = () =>
+    reloadList<Payment>(queryClient, queryKeys.payments(groupId), () => listPayments(groupId))
+
   return {
-    reloadPayments: () =>
-      reloadList<Payment>(queryClient, queryKeys.payments(groupId), () => listPayments(groupId)),
+    reloadPayments,
     /** Devolve os pagamentos, ou `null` se eles ou os saldos não chegarem. */
     async reload(): Promise<Payment[] | null> {
       await queryClient.cancelQueries({ queryKey: balancesKey, exact: true })
@@ -377,7 +379,7 @@ export function usePaymentData(groupId: string) {
       } catch {
         return null
       }
-      return this.reloadPayments()
+      return reloadPayments()
     },
     refresh() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.payments(groupId), exact: true })

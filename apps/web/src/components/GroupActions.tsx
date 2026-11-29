@@ -5,7 +5,7 @@ import { ApiError, errorMessage, hasCode, mayHaveBeenSaved } from '../api/errors
 import { useDeleteGroup, useGroupCache, useReloadGroups, useRenameGroup } from '../api/queries'
 import type { Group } from '../api/types'
 import { GROUP_NAME_MAX, textError } from '../lib/names'
-import { useBusyConfirmation, useConfirmations } from './confirmation'
+import { useConfirmations } from './confirmation'
 import { ConfirmPanel } from './ConfirmPanel'
 import { ReloadWarning } from './ReloadWarning'
 import { styles } from './styles'
@@ -117,7 +117,6 @@ function DeleteGroup({ group, onClose }: { group: Group; onClose: () => void }) 
   const [error, setError] = useState<string | null>(null)
   const sending = useRef(false)
   const pending = remove.isPending || gate.state === 'loading'
-  useBusyConfirmation(pending)
 
   function deleted() {
     // A lista apaga o que estava guardado do grupo, já com esta tela fechada.

@@ -9,7 +9,7 @@ import {
 } from '../api/queries'
 import type { Participant } from '../api/types'
 import { PARTICIPANT_NAME_MAX, textError } from '../lib/names'
-import { useBusyConfirmation, useConfirmations } from './confirmation'
+import { useConfirmations } from './confirmation'
 import { ConfirmPanel } from './ConfirmPanel'
 import { ReloadWarning } from './ReloadWarning'
 import { styles } from './styles'
@@ -151,7 +151,6 @@ function DeletePanel({
   const [error, setError] = useState<string | null>(null)
   const sending = useRef(false)
   const pending = remove.isPending || gate.state === 'loading'
-  useBusyConfirmation(pending)
 
   function finish(message: string, failed = false) {
     onClose()
