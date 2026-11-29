@@ -2,7 +2,8 @@
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
 técnica, grupos e participantes, despesas com divisão igual, edição, exclusão, saldos e
-limites de tamanho (implementados na API).
+limites de tamanho (implementados na API). Também define login e acesso por grupo, ainda
+não implementados.
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -210,6 +211,58 @@ Usado pela edição, pela exclusão e pelos saldos
 - `sum()` de `bigint` volta do PostgreSQL como `numeric` (`Decimal` no Python): converta
   para `int`, nunca para `float`.
 
+#### Contas, sessões e acesso
+
+Previsto para uma migração nova, que só cria tabelas: nenhum dado existente muda
+([ADR 0008](adr/0008-autenticacao-com-sessao.md) e
+[ADR 0009](adr/0009-acesso-por-grupo.md)).
+
+```mermaid
+erDiagram
+  users ||--o{ sessions : abre
+  users ||--o{ group_members : participa
+  groups ||--o{ group_members : permite
+  users {
+    uuid id PK
+    varchar_254 email
+    text password_hash
+    timestamptz created_at
+  }
+  sessions {
+    char_64 token_hash PK
+    uuid user_id FK
+    timestamptz created_at
+    timestamptz expires_at
+  }
+  group_members {
+    uuid group_id PK, FK
+    uuid user_id PK, FK
+    varchar_6 role
+    timestamptz created_at
+  }
+```
+
+Classes `User`, `Session` (use um nome que não confunda com a sessão do SQLAlchemy, como
+`UserSession`) e `GroupMember`. Todas as colunas são obrigatórias.
+
+| Índice ou restrição | Definição | Motivo |
+| --- | --- | --- |
+| `uq_users_email` | único em `email` | uma conta por e-mail, mesmo em cadastros simultâneos |
+| `pk_group_members` | chave primária `(group_id, user_id)` | uma entrada por conta no grupo |
+| `uq_group_members_owner` | único em `(group_id)` onde `role = 'owner'` | no máximo um dono |
+| `ck_group_members_role` | `role IN ('owner', 'member')` | proteção além da API |
+| `ix_group_members_user_id` | `(user_id)` | lista os grupos da conta |
+| `ix_sessions_user_id` | `(user_id)` | apaga sessões vencidas da conta |
+
+- Criar grupo grava o grupo e o dono na mesma transação.
+- A violação de `uq_users_email` e a de `pk_group_members` viram `409`; a conferência não é
+  só uma consulta anterior.
+- O acesso é conferido em um só lugar: uma dependência que busca o grupo junto com o papel
+  da conta. Nenhuma rota abaixo de um grupo busca o grupo por outro caminho.
+- A conferência da sessão usa uma transação própria, encerrada antes das consultas da rota:
+  o [retrato único](#concorrência-e-saldos) precisa ser definido antes da primeira consulta.
+- Sessões vencidas da conta são apagadas no login.
+
 ## Contrato entre web e API
 
 [api.md](api.md) é a fonte da verdade. Rotas, payloads e erros são definidos ali antes
@@ -221,22 +274,32 @@ da implementação, para backend e frontend trabalharem em paralelo.
 - Cada variável aparece em um `.env.example` com valor de exemplo. Arquivos `.env` não
   são versionados.
 - Variáveis com prefixo `VITE_` vão para o navegador: nunca guarde segredo nelas.
+- `SESSION_COOKIE_SECURE` (previsto): padrão `true`; o Docker Compose local define
+  `false`, porque usa HTTP.
 
 ## Segurança
 
 - Repositório público: nenhum segredo ou dado pessoal versionado.
-- Senhas armazenadas somente com hash próprio para senhas (como Argon2id ou bcrypt). A
-  escolha do algoritmo e da forma de autenticação terá ADR próprio.
+- Senhas somente como hash **Argon2id**, com `argon2-cffi` (previsto): memória de
+  19456 KiB, 2 iterações e paralelismo 1. Se os parâmetros mudarem, o hash é refeito no
+  login. Para e-mail inexistente, confira a senha contra um hash falso fixo.
+- Sessão opaca em cookie, conferência de origem e limite de tentativas conforme o
+  [contrato](api.md#autenticação). Não há chave secreta de assinatura a guardar.
+- O limite de tentativas fica em uma classe na memória da API, com trava, e a API roda em um
+  só processo. O uvicorn não deve confiar em cabeçalhos de proxy (`--no-proxy-headers`).
 - Toda entrada é validada na API, mesmo que a tela já valide.
 - Tamanho da requisição ([ADR 0007](adr/0007-limite-de-tamanho.md)): um
   middleware recusa o corpo acima do [limite](api.md#limites-de-tamanho) antes de lê-lo,
   por dentro do CORS para a tela conseguir ler o `413`; os textos têm limite bruto antes
   de qualquer normalização.
-- Quem acessa um recurso precisa ter permissão sobre ele, verificada na API. **Exceção
-  atual:** não há login, e grupos, participantes e despesas ficam abertos a quem alcançar a
-  API, inclusive para editar e excluir despesas. Uso somente local, com dados fictícios ([ADR 0003](adr/0003-sem-login.md)).
-- CORS liberado apenas para as origens configuradas, sem `*` fora do ambiente local.
-- Logs não registram senhas, tokens ou dados pessoais.
+- Quem acessa um recurso precisa ter permissão sobre ele, verificada na API. **Até o
+  login ser implementado**, grupos, participantes e despesas continuam abertos a quem
+  alcançar a API, inclusive para editar e excluir despesas
+  ([ADR 0003](adr/0003-sem-login.md)).
+- Uso somente local, com contas e dados fictícios. No modo celular, o HTTP expõe senha e
+  sessão na rede ([ADR 0008](adr/0008-autenticacao-com-sessao.md)).
+- CORS liberado apenas para as origens configuradas, com cookies e nunca com `*`.
+- Logs não registram senhas, tokens, cookies ou dados pessoais, como e-mails.
 - Segredos do CI ficam no GitHub Secrets.
 
 ## Testes e CI
@@ -264,6 +327,8 @@ registrada em um ADR.
 | [0005](adr/0005-saldos-e-transferencias.md) | Saldos calculados na leitura e transferências determinísticas |
 | [0006](adr/0006-editar-e-excluir-despesas.md) | Edição e exclusão de despesas com versão |
 | [0007](adr/0007-limite-de-tamanho.md) | Limite de tamanho do corpo e dos textos |
+| [0008](adr/0008-autenticacao-com-sessao.md) | Login com e-mail, senha e sessão em cookie (substitui o 0003 no que trata de login) |
+| [0009](adr/0009-acesso-por-grupo.md) | Acesso por grupo, com dono e membros |
 
 Para uma decisão nova, crie `docs/adr/NNNN-titulo-curto.md` com número sequencial e as
 seções Status, Contexto, Decisão e Consequências. Um ADR aceito não é reescrito: um novo
