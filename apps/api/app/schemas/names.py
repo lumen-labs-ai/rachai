@@ -11,6 +11,9 @@ _WHITESPACE_RUN = re.compile(
     "[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"
 )
 
+# Limite do texto do jeito que chega, contando espaços (docs/api.md, "Texto bruto").
+RAW_TEXT_MAX_LENGTH = 1000
+
 _ZERO_WIDTH_JOINER = "\u200d"
 _EMOJI_VARIATION_SELECTOR = "\ufe0f"
 _COMBINING_KEYCAP = "\u20e3"
@@ -77,6 +80,12 @@ def normalize_name(value: object, max_length: int, subject: str = "O nome") -> s
         raise required()
     if not isinstance(value, str):
         raise PydanticCustomError("invalid_type", f"{subject} precisa ser um texto.")
+    # Antes de qualquer trabalho sobre o texto, para o custo da validação ter um teto.
+    if len(value) > RAW_TEXT_MAX_LENGTH:
+        raise PydanticCustomError(
+            "too_long",
+            f"{subject} pode ter no máximo {RAW_TEXT_MAX_LENGTH} caracteres, contando os espaços.",
+        )
 
     name = unicodedata.normalize("NFC", value)
     # Depois da troca, só pode sobrar o espaço comum nas pontas.

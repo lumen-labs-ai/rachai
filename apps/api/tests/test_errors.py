@@ -119,14 +119,14 @@ def test_docs_show_400_instead_of_422() -> None:
         for method, operation in operations.items()
     }
     assert responses == {
-        ("/groups", "post"): {"201", "400"},
+        ("/groups", "post"): {"201", "400", "413"},
         ("/groups", "get"): {"200"},
-        ("/groups/{group_id}/participants", "post"): {"201", "400", "404", "409"},
+        ("/groups/{group_id}/participants", "post"): {"201", "400", "404", "409", "413"},
         ("/groups/{group_id}/participants", "get"): {"200", "400", "404"},
-        ("/groups/{group_id}/expenses", "post"): {"201", "400", "404"},
+        ("/groups/{group_id}/expenses", "post"): {"201", "400", "404", "413"},
         ("/groups/{group_id}/expenses", "get"): {"200", "400", "404"},
         ("/groups/{group_id}/balances", "get"): {"200", "400", "404"},
-        ("/groups/{group_id}/expenses/{expense_id}", "put"): {"200", "400", "404", "409"},
+        ("/groups/{group_id}/expenses/{expense_id}", "put"): {"200", "400", "404", "409", "413"},
         ("/groups/{group_id}/expenses/{expense_id}", "delete"): {"204", "400", "404", "409"},
         ("/health", "get"): {"200"},
     }

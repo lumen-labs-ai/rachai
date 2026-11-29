@@ -7,7 +7,7 @@ from app.services import groups as service
 router = APIRouter(prefix="/groups", tags=["groups"])
 
 
-@router.post("", status_code=201, response_model=GroupRead, responses=error_docs(400))
+@router.post("", status_code=201, response_model=GroupRead, responses=error_docs(400, 413))
 def create_group(payload: GroupCreate, session: SessionDep):
     return service.create_group(session, payload.name)
 
