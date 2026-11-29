@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { API_URL } from '../config'
 import { signInMock } from '../api/mockAccounts'
 import { apiError, memoryStorage, renderApp, stubApi } from '../test/utils'
 
@@ -37,7 +38,7 @@ async function openMembers(
   signInMock(storage, `${who}@exemplo.com`)
   const view = renderApp(`/grupos/${group.id}/membros`)
   await screen.findByRole('list', { name: /^Membros/ })
-  const path = `http://localhost:8000/groups/${group.id}`
+  const path = `${API_URL}/groups/${group.id}`
   /** O dono mexe no grupo por outro aparelho, e a sessão desta tela continua. */
   async function asOwner(request: () => Promise<unknown>) {
     signInMock(storage, 'ana@exemplo.com')

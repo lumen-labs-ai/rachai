@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { API_URL } from '../config'
 import { signInMock } from '../api/mockAccounts'
 import { apiError, memoryStorage, renderApp, stubApi } from '../test/utils'
 
@@ -41,7 +42,7 @@ async function openGroup(who: 'ana' | 'bia' = 'ana', intercept?: Parameters<type
   const view = renderApp(`/grupos/${group.id}`)
   await heading('Churrasco')
   await screen.findByRole('list', { name: /^Participantes/ })
-  return { api, storage, group, ids, url: `http://localhost:8000${path}`, ...view }
+  return { api, storage, group, ids, url: `${API_URL}${path}`, ...view }
 }
 
 describe('Membro que não é dono', () => {

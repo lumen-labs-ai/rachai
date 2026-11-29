@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { API_URL } from '../config'
 import type { Payment } from '../api/types'
 import { PAYMENTS_WARNING } from '../components/PaymentsWarning'
 import { apiError, renderApp, stubApi } from '../test/utils'
@@ -424,7 +425,7 @@ describe('Lista de pagamentos', () => {
 
   it('sem despesas e com um pagamento valendo, mostra quem tem a receber de volta', async () => {
     const opened = await openBalances(undefined, 1000)
-    const url = `http://localhost:8000${opened.path}/expenses`
+    const url = `${API_URL}${opened.path}/expenses`
     const [expense] = (await (await opened.api.api(url)).json()).items
     await opened.api.api(`${url}/${expense.id}?version=1`, { method: 'DELETE' })
     opened.unmount()
