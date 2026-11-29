@@ -27,6 +27,8 @@ interface DeleteExpenseProps {
   base: Expense
   /** Aviso sobre a despesa recarregada. */
   notice: string | null
+  /** Avisa quando está enviando ou recarregando, e quando para. */
+  onBusyChange: (busy: boolean) => void
   onCancel: () => void
   onDeleted: () => void
   onGone: (reason: Reason | 'not_found') => void
@@ -38,6 +40,7 @@ export function DeleteExpense({
   groupId,
   base,
   notice,
+  onBusyChange,
   onCancel,
   onDeleted,
   onGone,
@@ -66,6 +69,13 @@ export function DeleteExpense({
     },
     onRejected: (error) => setMessage(errorMessage(error)),
   })
+
+  const { busy } = change
+  useEffect(() => {
+    onBusyChange(busy)
+    // O cartão some quando a exclusão dá certo: a lista volta a ficar livre.
+    return () => onBusyChange(false)
+  }, [busy, onBusyChange])
 
   // A opção segura recebe o foco ao abrir e sempre que o painel volta a esperar uma escolha:
   // despesa recarregada, lista que não carregou ou recusa da API.

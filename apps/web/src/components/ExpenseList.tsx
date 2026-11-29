@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { useParticipantNames } from '../lib/useParticipantNames'
 import type { ParticipantsQuery } from '../lib/useParticipantNames'
 import { ExpenseCard } from './ExpenseCard'
-import type { ExpenseCardProps } from './ExpenseCard'
+import type { ExpenseCardProps, Panel } from './ExpenseCard'
 
 interface ExpenseListProps extends Pick<ExpenseCardProps, 'groupId' | 'stale' | 'onNotice'> {
   labelledBy: string
@@ -17,6 +18,9 @@ export function ExpenseList({ labelledBy, expenses, participants, ...card }: Exp
       ...expense.shares.map((share) => share.participant_id),
     ]),
   )
+  // Só uma confirmação de exclusão por vez: abrir outra fecha a anterior.
+  const [deletion, setDeletion] = useState<Panel | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   return (
     <ul aria-labelledby={labelledBy} className="flex flex-col gap-3">
@@ -28,6 +32,10 @@ export function ExpenseList({ labelledBy, expenses, participants, ...card }: Exp
           participants={participants.data ?? []}
           reloadParticipants={participants.refetch}
           nameOf={nameOf}
+          deletion={deletion?.base.id === expense.id ? deletion : null}
+          deleteDisabled={deleting}
+          onDeletionChange={setDeletion}
+          onDeletionBusy={setDeleting}
         />
       ))}
     </ul>

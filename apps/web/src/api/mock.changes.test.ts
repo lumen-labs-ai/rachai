@@ -154,6 +154,21 @@ describe('limites de tamanho na API simulada', () => {
     expect(codes((await call('POST', '/groups', sized('', 1001))).body)).toEqual(['name:too_long'])
   })
 
+  it('no texto bruto longo demais, cita o limite do campo e não 1.000', async () => {
+    const { call, people, list, ids } = await setup()
+    const raw = `Ana${' '.repeat(998)}`
+    const message = async (path: string, body: object) =>
+      (await call('POST', path, body)).body.error.fields[0].message
+
+    expect(await message('/groups', { name: raw })).toBe(
+      'O nome pode ter no máximo 80 caracteres.',
+    )
+    expect(await message(people, { name: raw })).toBe('O nome pode ter no máximo 50 caracteres.')
+    expect(
+      await message(list, { description: raw, amount_cents: 1, paid_by_id: ids[0] }),
+    ).toBe('A descrição pode ter no máximo 100 caracteres.')
+  })
+
   it('recusa corpo acima de 65.536 bytes antes de qualquer outra conferência', async () => {
     const { call } = await setup()
 

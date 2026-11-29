@@ -518,3 +518,116 @@ describe('Excluir despesa', () => {
     expect(confirm()).toBeEnabled()
   })
 })
+
+describe('Uma confirmação de exclusão por vez', () => {
+  /** Como `openExpense`, com uma segunda despesa, "Gelo". */
+  async function openTwo(intercept?: Parameters<typeof stubApi>[0]) {
+    const opened = await openExpense(intercept)
+    await opened.user.type(screen.getByLabelText('Descrição'), 'Gelo')
+    await opened.user.type(screen.getByLabelText('Valor (R$)'), '3,00')
+    await opened.user.selectOptions(screen.getByLabelText('Quem pagou'), 'Ana')
+    await opened.user.click(screen.getByRole('button', { name: 'Salvar despesa' }))
+    await screen.findByText('Despesa “Gelo” lançada.')
+    return opened
+  }
+  const dialogs = () => screen.queryAllByRole('alertdialog')
+
+  it('abrir outra fecha a anterior, foca Cancelar e não envia nada', async () => {
+    const { user, deletes } = await openTwo()
+    await user.click(await deleteButton('Mercado'))
+
+    await user.click(await deleteButton('Gelo'))
+
+    expect(dialogs()).toHaveLength(1)
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Excluir “Gelo”?')
+    expect(dialog().getByRole('button', { name: 'Cancelar' })).toHaveFocus()
+    // O primeiro cartão volta a oferecer as ações.
+    expect(await editButton('Mercado')).toBeEnabled()
+    expect(await deleteButton('Mercado')).toBeEnabled()
+    expect(deletes()).toHaveLength(0)
+  })
+
+  it('cancelar a segunda não reabre a primeira e devolve o foco a quem a abriu', async () => {
+    const { user } = await openTwo()
+    await user.click(await deleteButton('Mercado'))
+    await user.click(await deleteButton('Gelo'))
+
+    await user.keyboard('{Escape}')
+
+    expect(dialogs()).toHaveLength(0)
+    expect(await deleteButton('Gelo')).toHaveFocus()
+  })
+
+  it('confirma só a despesa da confirmação aberta e depois libera as outras', async () => {
+    const { user, deletes, stored } = await openTwo()
+    await user.click(await deleteButton('Mercado'))
+    await user.click(await deleteButton('Gelo'))
+
+    await user.click(confirm())
+
+    await screen.findByText('Despesa “Gelo” excluída.')
+    expect(deletes()).toHaveLength(1)
+    expect((await stored()).map((item) => item.description)).toEqual(['Mercado'])
+    expect(dialogs()).toHaveLength(0)
+    await waitFor(async () => expect(await deleteButton('Mercado')).toBeEnabled())
+  })
+
+  it('durante o envio, não abre outra confirmação', async () => {
+    let release = () => {}
+    const wait = new Promise<void>((resolve) => (release = resolve))
+    const { user } = await openTwo((_url, init) =>
+      init.method === 'DELETE' ? wait.then(() => undefined) : undefined,
+    )
+    await user.click(await deleteButton('Mercado'))
+
+    await user.click(confirm())
+
+    expect(await deleteButton('Gelo')).toBeDisabled()
+    await user.click(await deleteButton('Gelo'))
+    expect(dialogs()).toHaveLength(1)
+    // Editar outra despesa continua possível.
+    expect(await editButton('Gelo')).toBeEnabled()
+
+    release()
+    await screen.findByText('Despesa “Mercado” excluída.')
+    await waitFor(async () => expect(await deleteButton('Gelo')).toBeEnabled())
+  })
+
+  it('enquanto recarrega depois de um 409, não abre outra; depois, abrir outra fecha', async () => {
+    let hold = false
+    let release = () => {}
+    const wait = new Promise<void>((resolve) => (release = resolve))
+    const { user, otherEdits } = await openTwo((url, init) =>
+      hold && init.method === 'GET' && isList(url) ? wait.then(() => undefined) : undefined,
+    )
+    await user.click(await deleteButton('Mercado'))
+    await otherEdits()
+    hold = true
+
+    await user.click(confirm())
+
+    expect(await screen.findByText(/Recarregando…/)).toBeInTheDocument()
+    expect(await deleteButton('Gelo')).toBeDisabled()
+    release()
+    expect(await screen.findByText(/nada foi excluído/)).toBeInTheDocument()
+
+    await user.click(await deleteButton('Gelo'))
+
+    expect(dialogs()).toHaveLength(1)
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Excluir “Gelo”?')
+    expect(screen.queryByText(/nada foi excluído/)).not.toBeInTheDocument()
+  })
+
+  it('se a outra pessoa excluir a despesa em confirmação, as demais continuam livres', async () => {
+    const { user, otherDeletes } = await openTwo()
+    await user.click(await deleteButton('Mercado'))
+    await otherDeletes()
+
+    await user.click(confirm())
+
+    await screen.findByText(/já tinha sido excluída/)
+    await waitFor(async () => expect(await deleteButton('Gelo')).toBeEnabled())
+    await user.click(await deleteButton('Gelo'))
+    expect(dialogs()).toHaveLength(1)
+  })
+})
