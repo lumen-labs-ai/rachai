@@ -1,8 +1,8 @@
 # Arquitetura do Rachaí
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
-técnica, grupos e participantes, despesas com divisão igual, edição, exclusão, saldos e
-limites de tamanho (implementados na API). Também define login, acesso por grupo,
+técnica, grupos e participantes, despesas com divisão igual, edição, exclusão, saldos,
+limites de tamanho, login e acesso por grupo (implementados na API). Também define
 pagamentos e edição e exclusão de grupos e participantes, ainda não implementados.
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
@@ -214,7 +214,7 @@ Usado pela edição, pela exclusão e pelos saldos
 
 #### Contas, sessões e acesso
 
-Previsto para uma migração nova, que só cria tabelas: nenhum dado existente muda
+Criado pela migração `0004`, que só cria tabelas: nenhum dado existente muda
 ([ADR 0008](adr/0008-autenticacao-com-sessao.md) e
 [ADR 0009](adr/0009-acesso-por-grupo.md)).
 
@@ -258,8 +258,10 @@ Classes `User`, `Session` (use um nome que não confunda com a sessão do SQLAlc
 - Criar grupo grava o grupo e o dono na mesma transação.
 - A violação de `uq_users_email` e a de `pk_group_members` viram `409`; a conferência não é
   só uma consulta anterior.
-- O acesso é conferido em um só lugar: uma dependência que busca o grupo junto com o papel
-  da conta. Nenhuma rota abaixo de um grupo busca o grupo por outro caminho.
+- O acesso é conferido em um só lugar (`app/services/access.py`): uma dependência identifica
+  a conta e o grupo, e o serviço busca o grupo junto com o papel antes de qualquer outra
+  consulta, depois da validação dos campos (o `400` vem antes do `404`). Nenhuma rota abaixo
+  de um grupo busca o grupo por outro caminho.
 - A conferência da sessão usa uma transação própria, encerrada antes das consultas da rota:
   o [retrato único](#concorrência-e-saldos) precisa ser definido antes da primeira consulta.
 - Sessões vencidas da conta são apagadas no login.
@@ -322,14 +324,14 @@ da implementação, para backend e frontend trabalharem em paralelo.
 - Cada variável aparece em um `.env.example` com valor de exemplo. Arquivos `.env` não
   são versionados.
 - Variáveis com prefixo `VITE_` vão para o navegador: nunca guarde segredo nelas.
-- `SESSION_COOKIE_SECURE` (previsto): padrão `true`; o Docker Compose local define
+- `SESSION_COOKIE_SECURE`: padrão `true`; o Docker Compose local define
   `false`, porque usa HTTP, e o
   [modo celular herda o valor](api.md#modo-celular).
 
 ## Segurança
 
 - Repositório público: nenhum segredo ou dado pessoal versionado.
-- Senhas somente como hash **Argon2id**, com `argon2-cffi` (previsto): memória de
+- Senhas somente como hash **Argon2id**, com `argon2-cffi`: memória de
   19456 KiB, 2 iterações e paralelismo 1. Se os parâmetros mudarem, o hash é refeito no
   login. Para e-mail inexistente, confira a senha contra um hash falso fixo.
 - Sessão opaca em cookie, conferência de origem e limite de tentativas conforme o
@@ -341,10 +343,9 @@ da implementação, para backend e frontend trabalharem em paralelo.
   middleware recusa o corpo acima do [limite](api.md#limites-de-tamanho) antes de lê-lo,
   por dentro do CORS para a tela conseguir ler o `413`; os textos têm limite bruto antes
   de qualquer normalização.
-- Quem acessa um recurso precisa ter permissão sobre ele, verificada na API. **Até o
-  login ser implementado**, grupos, participantes e despesas continuam abertos a quem
-  alcançar a API, inclusive para editar e excluir despesas
-  ([ADR 0003](adr/0003-sem-login.md)).
+- Quem acessa um recurso precisa ter permissão sobre ele, verificada na API: sessão
+  obrigatória e [acesso por grupo](api.md#acesso-aos-grupos)
+  ([ADR 0009](adr/0009-acesso-por-grupo.md)).
 - Uso somente local, com contas e dados fictícios. No modo celular, o HTTP expõe senha e
   sessão na rede ([ADR 0008](adr/0008-autenticacao-com-sessao.md)).
 - CORS liberado apenas para as origens configuradas, com cookies e nunca com `*`.
