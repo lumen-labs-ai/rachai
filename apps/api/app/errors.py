@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -21,6 +22,72 @@ class DomainError(Exception):
     code: str
     message: str
     fields: Sequence[FieldError] = ()
+    headers: Mapping[str, str] | None = None
+
+
+def violated_constraint(error: IntegrityError) -> str | None:
+    """O nome da restrição ou do índice do banco que recusou a gravação."""
+    diagnostics = getattr(error.orig, "diag", None)
+    return getattr(diagnostics, "constraint_name", None)
+
+
+class NotAuthenticatedError(DomainError):
+    status_code = 401
+    code = "not_authenticated"
+    message = "Entre na sua conta para continuar."
+
+
+class InvalidCredentialsError(DomainError):
+    status_code = 401
+    code = "invalid_credentials"
+    message = "E-mail ou senha incorretos."
+
+
+class OwnerRequiredError(DomainError):
+    status_code = 403
+    code = "owner_required"
+    message = "Só o dono do grupo pode fazer isso."
+
+
+class UserNotFoundError(DomainError):
+    status_code = 404
+    code = "user_not_found"
+    message = "Não encontramos conta com esse e-mail."
+
+
+class MemberNotFoundError(DomainError):
+    status_code = 404
+    code = "member_not_found"
+    message = "Essa pessoa não é membro do grupo."
+
+
+class EmailTakenError(DomainError):
+    status_code = 409
+    code = "email_taken"
+    message = "Já existe uma conta com esse e-mail."
+
+
+class AlreadyMemberError(DomainError):
+    status_code = 409
+    code = "already_member"
+    message = "Essa conta já tem acesso ao grupo."
+
+
+class OwnerCannotLeaveError(DomainError):
+    status_code = 409
+    code = "owner_cannot_leave"
+    message = "O dono não pode sair do grupo nem ser removido."
+
+
+class TooManyAttemptsError(DomainError):
+    status_code = 429
+    code = "too_many_attempts"
+    message = "Muitas tentativas. Aguarde e tente de novo."
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(retry_after)
+        self.retry_after = retry_after
+        self.headers = {"Retry-After": str(retry_after)}
 
 
 class NotInGroupError(DomainError):
@@ -80,10 +147,13 @@ MISSING_MESSAGES = {
     "amount_cents": "Informe o valor.",
     "paid_by_id": "Informe quem pagou.",
     "version": "Informe a versão da despesa.",
+    "email": "Informe o e-mail.",
+    "password": "Informe a senha.",
 }
 INVALID_PATH_MESSAGES = {
     "group_id": "O identificador do grupo precisa ser um UUID.",
     "expense_id": "O identificador da despesa precisa ser um UUID.",
+    "user_id": "O identificador da conta precisa ser um UUID.",
 }
 
 
@@ -133,7 +203,7 @@ def _field_error(error: Mapping[str, Any]) -> FieldError:
 
 
 async def _handle_domain_error(request: Request, error: DomainError) -> JSONResponse:
-    return error_response(error.status_code, error.code, error.message, error.fields)
+    return error_response(error.status_code, error.code, error.message, error.fields, error.headers)
 
 
 async def _handle_validation_error(request: Request, error: RequestValidationError) -> JSONResponse:

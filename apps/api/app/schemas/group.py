@@ -21,6 +21,7 @@ class GroupRead(ResponseModel):
     id: uuid.UUID
     name: str
     created_at: UtcDatetime
+    role: str  # o papel da conta que pediu
 
 
 class GroupList(ResponseModel):

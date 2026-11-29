@@ -15,13 +15,13 @@ aqui antes da implementação.
 | [`PUT /groups/{group_id}/expenses/{expense_id}`](#put-groupsgroup_idexpensesexpense_id) | implementada |
 | [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | implementada |
 | [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | implementada |
-| [`POST /auth/register`](#post-authregister) | contrato, ainda não implementada |
-| [`POST /auth/login`](#post-authlogin) | contrato, ainda não implementada |
-| [`POST /auth/logout`](#post-authlogout) | contrato, ainda não implementada |
-| [`GET /auth/me`](#get-authme) | contrato, ainda não implementada |
-| [`GET /groups/{group_id}/members`](#get-groupsgroup_idmembers) | contrato, ainda não implementada |
-| [`POST /groups/{group_id}/members`](#post-groupsgroup_idmembers) | contrato, ainda não implementada |
-| [`DELETE /groups/{group_id}/members/{user_id}`](#delete-groupsgroup_idmembersuser_id) | contrato, ainda não implementada |
+| [`POST /auth/register`](#post-authregister) | implementada |
+| [`POST /auth/login`](#post-authlogin) | implementada |
+| [`POST /auth/logout`](#post-authlogout) | implementada |
+| [`GET /auth/me`](#get-authme) | implementada |
+| [`GET /groups/{group_id}/members`](#get-groupsgroup_idmembers) | implementada |
+| [`POST /groups/{group_id}/members`](#post-groupsgroup_idmembers) | implementada |
+| [`DELETE /groups/{group_id}/members/{user_id}`](#delete-groupsgroup_idmembersuser_id) | implementada |
 | [`PUT /groups/{group_id}`](#put-groupsgroup_id) | contrato, ainda não implementada |
 | [`DELETE /groups/{group_id}`](#delete-groupsgroup_id) | contrato, ainda não implementada |
 | [`PUT /groups/{group_id}/participants/{participant_id}`](#put-groupsgroup_idparticipantsparticipant_id) | contrato, ainda não implementada |
@@ -30,10 +30,8 @@ aqui antes da implementação.
 | [`POST /groups/{group_id}/payments`](#post-groupsgroup_idpayments) | contrato, ainda não implementada |
 | [`POST /groups/{group_id}/payments/{payment_id}/cancel`](#post-groupsgroup_idpaymentspayment_idcancel) | contrato, ainda não implementada |
 
-Também ainda não implementados, nas rotas que já existem: a [sessão](#sessão)
-obrigatória, o [acesso por grupo](#acesso-aos-grupos), o campo `role` do
-[grupo](#group), a [conferência de origem](#origem-das-requisições) e os campos
-`sent_cents` e `received_cents` do [saldo](#balance).
+Também ainda não implementados, nas rotas que já existem: os campos `sent_cents` e
+`received_cents` do [saldo](#balance).
 
 ## Convenções
 

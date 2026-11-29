@@ -1,12 +1,15 @@
 """Erros que não são de um campo, CORS e a documentação em `/docs`."""
 
 import logging
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import errors
 from app.main import app
+from app.models import User
+from app.routers.common import current_user
 from app.services import groups as groups_service
 from tests.helpers import assert_error, assert_field_errors
 
@@ -42,6 +45,10 @@ def test_unexpected_failure_hides_details(
 
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@127.0.0.1:1/x")
     monkeypatch.setattr(groups_service, "list_groups", fail)
+    # Passa pela sessão sem banco, para a falha acontecer dentro da rota.
+    monkeypatch.setitem(
+        app.dependency_overrides, current_user, lambda: User(id=uuid.uuid4(), email="x@x.com")
+    )
 
     with caplog.at_level(logging.ERROR):
         response = client.get("/groups", headers={"Origin": WEB_ORIGIN})
@@ -100,12 +107,12 @@ def test_error_response_has_cors_header() -> None:
 def test_missing_field_without_its_own_message_is_still_a_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delitem(errors.MISSING_MESSAGES, "name")
+    monkeypatch.delitem(errors.MISSING_MESSAGES, "email")
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@127.0.0.1:1/x")
 
-    response = client.post("/groups", json={})
+    response = client.post("/auth/register", json={"password": "x" * 15})
 
-    assert_field_errors(response, {"name": "required"})
+    assert_field_errors(response, {"email": "required"})
     assert response.json()["error"]["fields"][0]["message"] == "Campo obrigatório."
 
 
@@ -118,16 +125,25 @@ def test_docs_show_400_instead_of_422() -> None:
         for path, operations in schema["paths"].items()
         for method, operation in operations.items()
     }
+    group = "/groups/{group_id}"
+    expense = group + "/expenses/{expense_id}"
     assert responses == {
-        ("/groups", "post"): {"201", "400", "413"},
-        ("/groups", "get"): {"200"},
-        ("/groups/{group_id}/participants", "post"): {"201", "400", "404", "409", "413"},
-        ("/groups/{group_id}/participants", "get"): {"200", "400", "404"},
-        ("/groups/{group_id}/expenses", "post"): {"201", "400", "404", "413"},
-        ("/groups/{group_id}/expenses", "get"): {"200", "400", "404"},
-        ("/groups/{group_id}/balances", "get"): {"200", "400", "404"},
-        ("/groups/{group_id}/expenses/{expense_id}", "put"): {"200", "400", "404", "409", "413"},
-        ("/groups/{group_id}/expenses/{expense_id}", "delete"): {"204", "400", "404", "409"},
+        ("/auth/register", "post"): {"201", "400", "403", "409", "413", "429"},
+        ("/auth/login", "post"): {"200", "400", "401", "403", "413", "429"},
+        ("/auth/logout", "post"): {"204", "403"},
+        ("/auth/me", "get"): {"200", "401"},
+        ("/groups", "post"): {"201", "400", "401", "403", "413"},
+        ("/groups", "get"): {"200", "401"},
+        (group + "/members", "get"): {"200", "400", "401", "404"},
+        (group + "/members", "post"): {"201", "400", "401", "403", "404", "409", "413", "429"},
+        (group + "/members/{user_id}", "delete"): {"204", "400", "401", "403", "404", "409"},
+        (group + "/participants", "post"): {"201", "400", "401", "403", "404", "409", "413"},
+        (group + "/participants", "get"): {"200", "400", "401", "404"},
+        (group + "/expenses", "post"): {"201", "400", "401", "403", "404", "413"},
+        (group + "/expenses", "get"): {"200", "400", "401", "404"},
+        (group + "/balances", "get"): {"200", "400", "401", "404"},
+        (expense, "put"): {"200", "400", "401", "403", "404", "409", "413"},
+        (expense, "delete"): {"204", "400", "401", "403", "404", "409"},
         ("/health", "get"): {"200"},
     }
     assert "ErrorResponse" in schema["components"]["schemas"]
