@@ -28,10 +28,13 @@ services:
     build: ./apps/api
     # Aplica as migrações antes de responder. Rodar de novo com o banco já migrado é
     # seguro: o Alembic só executa o que falta e não apaga dados.
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+    # --no-proxy-headers: o limite de tentativas usa o IP da conexão, nunca X-Forwarded-For.
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --no-proxy-headers"]
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rachai}:${POSTGRES_PASSWORD:-rachai_dev}@db:5432/${POSTGRES_DB:-rachai}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      # Cookie de sessão sem Secure: o ambiente local é HTTP (ADR 0008). Com HTTPS, use true.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
