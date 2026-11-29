@@ -15,6 +15,17 @@ aqui antes da implementação.
 | [`PUT /groups/{group_id}/expenses/{expense_id}`](#put-groupsgroup_idexpensesexpense_id) | implementada |
 | [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | implementada |
 | [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | implementada |
+| [`POST /auth/register`](#post-authregister) | contrato, ainda não implementada |
+| [`POST /auth/login`](#post-authlogin) | contrato, ainda não implementada |
+| [`POST /auth/logout`](#post-authlogout) | contrato, ainda não implementada |
+| [`GET /auth/me`](#get-authme) | contrato, ainda não implementada |
+| [`GET /groups/{group_id}/members`](#get-groupsgroup_idmembers) | contrato, ainda não implementada |
+| [`POST /groups/{group_id}/members`](#post-groupsgroup_idmembers) | contrato, ainda não implementada |
+| [`DELETE /groups/{group_id}/members/{user_id}`](#delete-groupsgroup_idmembersuser_id) | contrato, ainda não implementada |
+
+Também ainda não implementados, nas rotas que já existem: a [sessão](#sessão)
+obrigatória, o [acesso por grupo](#acesso-aos-grupos), o campo `role` do
+[grupo](#group) e a [conferência de origem](#origem-das-requisições).
 
 ## Convenções
 
@@ -28,15 +39,175 @@ aqui antes da implementação.
 - Listas vêm em `{"items": [...]}`, completas, sem paginação. Lista vazia é
   `{"items": []}`.
 - Campo desconhecido no corpo é erro. Parâmetro de consulta desconhecido é ignorado.
-- CORS: a API aceita `GET`, `POST`, `PUT` e `DELETE` das origens em `CORS_ORIGINS`.
+- CORS: a API aceita `GET`, `POST`, `PUT` e `DELETE` das origens em `CORS_ORIGINS`, com
+  cookies (`Access-Control-Allow-Credentials`), e expõe o cabeçalho `Retry-After`. `*`
+  não é aceito em `CORS_ORIGINS`: a API não inicia.
+- Toda resposta leva `Cache-Control: no-store`.
 - Valores monetários são inteiros em centavos, em campos com sufixo `_cents`
   ([ADR 0001](adr/0001-dinheiro-em-centavos.md)). A moeda é sempre o real.
 
 ## Autenticação
 
-Não há. Qualquer pessoa com acesso à API vê e cria grupos, participantes e despesas, vê
-os saldos e edita ou exclui despesas ([ADR 0003](adr/0003-sem-login.md)). Use somente em
-ambiente local, com dados fictícios.
+E-mail e senha, com sessão em cookie, sem serviço externo
+([ADR 0008](adr/0008-autenticacao-com-sessao.md)). Não há confirmação de e-mail, troca
+nem recuperação de senha: quem esquece a senha perde o acesso à conta. Continua valendo o
+uso somente local, com contas e dados fictícios.
+
+Sem sessão, só respondem `GET /health`, a documentação em `/docs`,
+`POST /auth/register`, `POST /auth/login` e `POST /auth/logout`. Todas as outras rotas
+respondem `401` (`not_authenticated`).
+
+### Contas
+
+| Campo | Regras no cadastro |
+| --- | --- |
+| `email` | texto; sem os espaços das pontas e em minúsculas; só ASCII, até 254 caracteres, no formato `^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$`; único |
+| `password` | texto de **15** a **128** caracteres (code points), depois de normalizado em Unicode NFC |
+
+- A senha não é aparada, aceita espaços e qualquer caractere visível, e não tem regra de
+  composição. Só espaços é `required`; caractere de controle ou surrogate é
+  `invalid_characters`.
+- Guardada somente como hash Argon2id. A API nunca devolve nem registra a senha.
+- No login e na adição de membro, o e-mail passa pela mesma limpeza (espaços e
+  minúsculas).
+
+| Enviado | No cadastro |
+| --- | --- |
+| `"email": "  Ana@Exemplo.com "` | aceito como `ana@exemplo.com` |
+| `"email": "ana@exemplo"` ou `"joão@exemplo.com"` | `400`, `invalid_format` |
+| senha com 14 caracteres | `400`, `too_short` |
+| senha com 15 ou com 128 | aceita |
+| senha com 129 | `400`, `too_long` |
+
+### Sessão
+
+O cadastro e o login criam uma sessão e respondem com o cookie:
+
+```text
+Set-Cookie: rachai_session=<token>; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800; Secure
+```
+
+- O token é aleatório, com 256 bits. No banco fica apenas o SHA-256 dele.
+- Vale **7 dias** a partir da criação, sem renovação. Depois disso, `401`.
+- `Secure` vem por padrão. Só é omitido com `SESSION_COOKIE_SECURE=false`, usado no
+  ambiente local em HTTP.
+- Sem `Domain`: o cookie vale para o endereço que o criou.
+- Cada login cria uma sessão nova e encerra a que veio no pedido. Uma conta pode ter
+  sessões em vários aparelhos. Sair encerra só a sessão atual, no servidor.
+- Cookie ausente, desconhecido, encerrado ou vencido: `401` (`not_authenticated`).
+
+A tela e a API precisam ser abertas pelo **mesmo nome de máquina**: `localhost` com
+`localhost`, ou o mesmo IP com o mesmo IP. Se misturar (por exemplo, a tela em
+`localhost` e a API no IP), o navegador não envia o cookie.
+
+### Origem das requisições
+
+Além do `SameSite`, toda requisição `POST`, `PUT` ou `DELETE` com o cabeçalho `Origin`
+precisa vir de uma origem em `CORS_ORIGINS` ou do endereço da própria API (o do cabeçalho
+`Host`, para a página `/docs` funcionar). Senão, `403` (`origin_not_allowed`), sem efeito. Sem `Origin` (clientes que não são navegador) a
+conferência não se aplica. Requisições com corpo continuam exigindo
+`Content-Type: application/json`.
+
+### Limite de tentativas
+
+| Ação | Contagem por | Limite |
+| --- | --- | --- |
+| login que falha | e-mail e IP juntos | 5 em 15 minutos |
+| login que falha | IP | 50 em 15 minutos |
+| cadastro (toda tentativa com formato válido) | IP | 20 em 1 hora |
+| adicionar membro (toda tentativa do dono) | conta | 30 em 1 hora |
+
+- Acima do limite: `429` (`too_many_attempts`), com `Retry-After` em segundos. No login, a
+  senha nem é conferida, mesmo que esteja certa.
+- A janela é móvel. Um login correto zera a contagem daquele e-mail e IP. Tentativas
+  recusadas com `429` não contam.
+- Tentativas simultâneas não passam do limite.
+- A contagem fica na memória da API e zera quando ela reinicia.
+- O IP é o da conexão; `X-Forwarded-For` é ignorado. No Docker Desktop, aparelhos
+  diferentes podem chegar com o mesmo IP e dividir o limite por IP.
+
+```json
+{
+  "error": {
+    "code": "too_many_attempts",
+    "message": "Muitas tentativas. Aguarde e tente de novo.",
+    "fields": []
+  }
+}
+```
+
+### O que a API revela
+
+- Login: e-mail inexistente e senha errada têm a mesma resposta, e a API faz o cálculo do
+  hash nos dois casos, para o tempo não entregar a diferença.
+- Cadastro (`email_taken`) e adição de membro (`user_not_found`) mostram se um e-mail tem
+  conta. É inevitável sem envio de e-mail; o limite de tentativas reduz a varredura.
+- Sem confirmação de e-mail, **qualquer pessoa pode criar a conta de um e-mail que não é
+  dela**. O dono deve combinar com a pessoa antes de adicioná-la.
+- Logs não registram senha, token, cookie nem e-mail.
+
+### Modo celular
+
+No modo celular o acesso é por **HTTP, sem criptografia**: senha e cookie trafegam
+legíveis pela rede, e quem estiver nela pode capturá-los e usar a conta. Recomendação: usar
+só em rede doméstica de confiança, **somente com contas e dados fictícios**, com senha que
+não é usada em nenhum outro lugar, e desligar depois do teste. Uso real exige HTTPS, que
+terá um ADR próprio.
+
+### Na tela
+
+- Envie as requisições com `credentials: 'include'`. Não guarde senha nem token no
+  `localStorage`, no `sessionStorage` ou em outro lugar.
+- Ao abrir, consulte `GET /auth/me`. Em qualquer `401` `not_authenticated`, vá para a tela
+  de entrar e, depois, volte para a tela pedida.
+- Ao entrar e ao sair, **limpe os dados em cache**, para uma conta não ver os da outra.
+- Campos com `autocomplete` (`email`, `current-password`, `new-password`) e que aceitam
+  colar, para funcionar com gerenciador de senhas.
+
+## Acesso aos grupos
+
+Quem cria o grupo é o **dono**. O dono adiciona, pelo e-mail, contas já cadastradas, que
+passam a ser **membros** ([ADR 0009](adr/0009-acesso-por-grupo.md)). Cada grupo tem no
+máximo um dono. Membro (uma conta) e participante (um nome na divisão) são coisas
+separadas: adicionar um membro não cria participante.
+
+| Ação no grupo | Membro | Dono |
+| --- | --- | --- |
+| ver grupo, participantes, despesas, saldos e membros | sim | sim |
+| adicionar participante | sim | sim |
+| lançar, editar e excluir despesa | sim | sim |
+| adicionar e remover membro | não | sim |
+| sair do grupo | sim | não |
+| registrar e desfazer pagamento | sim | sim |
+| renomear e excluir o grupo | não | sim |
+| editar e excluir participante | não | sim |
+
+As rotas das três últimas linhas ainda serão definidas, no contrato de pagamentos e de
+edição. Os papéis acima valem para elas.
+
+- `GET /groups` traz só os grupos em que a conta é dona ou membro.
+- Grupo que não existe e grupo sem acesso respondem igual: `404` (`group_not_found`). Isso
+  vale para todas as rotas abaixo de `/groups/{group_id}`.
+- Ação só do dono pedida por um membro: `403` (`owner_required`).
+- Remover um membro tira o acesso na requisição seguinte. Participantes e despesas não
+  mudam.
+
+### Grupos anteriores ao login
+
+Os grupos criados antes do login ficam **sem dono e sem membros**: nada é apagado, mas
+ninguém os vê. Quem administra o computador pode atribuí-los a uma conta já cadastrada:
+
+```bash
+docker compose exec api python -m app.assign_groups --email conta@exemplo.com
+```
+
+O comando torna a conta dona de **todos** os grupos sem dono (ou de um só, com
+`--group-id`), mostra quantos mudaram e não altera grupo que já tem dono. Repetir não muda
+nada. E-mail sem conta: termina com erro, sem alterar. O comando não apaga nada.
+
+Ele é **executado somente à mão**: migração, subida do Compose, script ou CI nunca o chamam.
+Ninguém o executa sobre os dados do dono do projeto sem a aprovação dele. Testes do comando
+usam um projeto próprio, com dados fictícios.
 
 ## Formato de erros
 
@@ -65,13 +236,23 @@ Todo erro tratado pela API tem este corpo:
 | Status | `error.code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | requisição inválida |
-| `404` | `group_not_found` | o grupo não existe |
+| `401` | `not_authenticated` | falta uma [sessão](#sessão) válida |
+| `401` | `invalid_credentials` | e-mail ou senha errados no login |
+| `403` | `origin_not_allowed` | [origem](#origem-das-requisições) não aceita |
+| `403` | `owner_required` | só o dono do grupo pode fazer |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `404` | `user_not_found` | não há conta com o e-mail informado |
+| `404` | `member_not_found` | a conta não é membro do grupo |
 | `404` | `expense_not_found` | a despesa não existe no grupo |
 | `404` | `not_found` | a rota não existe |
 | `405` | `method_not_allowed` | método não aceito na rota |
 | `409` | `participant_name_taken` | já há participante com esse nome no grupo |
+| `409` | `email_taken` | já há conta com o e-mail |
+| `409` | `already_member` | a conta já é dona ou membro do grupo |
+| `409` | `owner_cannot_leave` | o dono não pode sair nem ser removido |
 | `409` | `expense_changed` | a despesa mudou depois da `version` enviada |
 | `413` | `payload_too_large` | [corpo grande demais](#limites-de-tamanho) |
+| `429` | `too_many_attempts` | [limite de tentativas](#limite-de-tentativas) |
 | `500` | `internal_error` | falha inesperada; sem detalhes internos |
 
 O formato vale também para os erros que o FastAPI gera sozinho. Erro de validação, que no
@@ -81,9 +262,9 @@ mensagem genérica e permite tentar de novo.
 
 ### Erros de campo (`400`)
 
-`field` é o nome do campo do corpo ou do parâmetro (`group_id`, `expense_id`, `version`),
-ou `body` quando o problema é o corpo inteiro. Vem no máximo um erro por campo; em uma
-lista, o `field` é o nome da lista, sem posição.
+`field` é o nome do campo do corpo ou do parâmetro (`group_id`, `expense_id`, `user_id`,
+`version`), ou `body` quando o problema é o corpo inteiro. Vem no máximo um erro por
+campo; em uma lista, o `field` é o nome da lista, sem posição.
 
 | `fields[].code` | Quando |
 | --- | --- |
@@ -91,9 +272,10 @@ lista, o `field` é o nome da lista, sem posição.
 | `invalid_type` | tipo errado, como número em `name`, lista no lugar do objeto ou `version` que não é inteiro |
 | `invalid_characters` | caractere de controle, invisível ou não permitido, ou nome sem letra, número, pontuação ou símbolo |
 | `too_long` | acima do limite de caracteres, ou de itens em uma lista |
+| `too_short` | abaixo do mínimo de caracteres |
 | `unknown_field` | campo que a rota não aceita |
 | `invalid_json` | corpo que não é JSON válido |
-| `invalid_format` | identificador que não é um UUID |
+| `invalid_format` | identificador que não é um UUID, ou e-mail fora do formato |
 | `out_of_range` | número fora dos limites |
 | `duplicate` | item repetido em uma lista |
 | `not_in_group` | participante que não existe no grupo |
@@ -101,10 +283,18 @@ lista, o `field` é o nome da lista, sem posição.
 Ordem de verificação da requisição:
 
 1. tamanho do corpo (`413`);
-2. formato dos campos e parâmetros (`400`);
-3. existência do grupo e, depois, da despesa (`404`);
-4. participantes citados no corpo pertencem ao grupo (`400`, `not_in_group`);
-5. conflito (`409`).
+2. origem, nas requisições que mudam dados (`403`);
+3. sessão, nas rotas que a exigem (`401`);
+4. formato dos campos e parâmetros (`400`);
+5. limite de tentativas, no cadastro e no login (`429`);
+6. o grupo existe e a conta tem acesso (`404`);
+7. papel da conta no grupo (`403`);
+8. limite de tentativas, na adição de membro (`429`);
+9. o item citado existe: despesa, membro ou conta (`404`);
+10. participantes citados no corpo pertencem ao grupo (`400`, `not_in_group`);
+11. conflito (`409`).
+
+Um corpo que não é JSON pode responder `400` antes da conferência de sessão.
 
 ## Limites de tamanho
 
@@ -135,8 +325,9 @@ lugar do `413`.
 ### Texto bruto
 
 `name` e `description` podem ter até **1.000** caracteres (code points) do jeito que
-chegam, contando espaços. Acima disso o erro é `too_long`, sem normalizar o texto. É o
-passo 2 das [regras para nomes](#regras-para-nomes).
+chegam, contando espaços. Acima disso o erro é `too_long`, sem normalizar o texto, com a
+mesma mensagem do limite do campo. É o passo 2 das
+[regras para nomes](#regras-para-nomes).
 
 | Enviado em `name` ou `description` | Resultado |
 | --- | --- |
@@ -224,8 +415,8 @@ A implementação deve ter um teste para cada exemplo acima.
 
 ## Regras para despesas
 
-A data da despesa é a da criação; não há campo para informá-la, e editar não a muda. Não
-há login, e grupos e participantes não podem ser editados nem excluídos.
+A data da despesa é a da criação; não há campo para informá-la, e editar não a muda.
+Grupos e participantes não podem ser editados nem excluídos.
 
 ### Descrição
 
@@ -378,10 +569,11 @@ B→A `1000` e C→A `1000`.
 
 ### Consultas ao banco
 
-A resposta `200` usa sempre **4 consultas** (`SELECT`), com qualquer número de despesas e
-de participantes, inclusive nenhum:
+Além da conferência da sessão (uma consulta, encerrada antes), a resposta `200` usa
+sempre **4 consultas** (`SELECT`), com qualquer número de despesas e de participantes,
+inclusive nenhum:
 
-1. o grupo;
+1. o grupo, já conferindo o acesso da conta;
 2. os participantes, na ordem de inclusão;
 3. a soma de `amount_cents` por pagador;
 4. a soma de `share_cents` por participante, nas despesas do grupo.
@@ -467,6 +659,24 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 | `id` | UUID | gerado pela API |
 | `name` | texto | 1 a 80 caracteres |
 | `created_at` | data e hora | gerada pela API |
+| `role` | texto | papel da conta que pediu: `owner` ou `member` |
+
+### User
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | UUID | gerado pela API |
+| `email` | texto | em minúsculas, único |
+| `created_at` | data e hora | gerada pela API |
+
+### Member
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `user_id` | UUID | conta |
+| `email` | texto | e-mail da conta |
+| `role` | texto | `owner` ou `member` |
+| `created_at` | data e hora | quando passou a ter acesso ao grupo |
 
 ### Participant
 
@@ -516,11 +726,254 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 
 ## Rotas
 
+As rotas com sessão também respondem os erros gerais de [formato](#formato-de-erros): `401`
+sem sessão, `403` de origem nas que mudam dados e, abaixo de um grupo, `404`
+`group_not_found` para quem não tem acesso. As tabelas de cada rota não repetem o `401` e
+o `403` de origem.
+
+### POST /auth/register
+
+Cria uma conta e já entra nela.
+
+- Autenticação: não
+
+Requisição
+
+```json
+{ "email": "ana@exemplo.com", "password": "frase ficticia para exemplo" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `email` | texto | sim | [contas](#contas), até 254 |
+| `password` | texto | sim | [contas](#contas), de 15 a 128 |
+
+Resposta de sucesso: `201`, com o [cookie da sessão](#sessão)
+
+```json
+{
+  "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
+  "email": "ana@exemplo.com",
+  "created_at": "2026-12-01T14:00:00Z"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | corpo, e-mail ou senha inválidos |
+| `409` | `email_taken` | já há conta com o e-mail |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) por IP |
+
+```json
+{
+  "error": {
+    "code": "email_taken",
+    "message": "Já existe uma conta com esse e-mail.",
+    "fields": []
+  }
+}
+```
+
+### POST /auth/login
+
+Entra em uma conta.
+
+- Autenticação: não
+
+Requisição
+
+```json
+{ "email": "ana@exemplo.com", "password": "frase ficticia para exemplo" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `email` | texto | sim | até 254 |
+| `password` | texto | sim | até 128, normalizada em NFC |
+
+O login não aplica as regras do cadastro: e-mail fora do formato ou senha curta respondem
+`401`, como qualquer credencial errada.
+
+Resposta de sucesso: `200`, com o [cookie da sessão](#sessão) e o [User](#user)
+
+```json
+{
+  "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
+  "email": "ana@exemplo.com",
+  "created_at": "2026-12-01T14:00:00Z"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | corpo inválido; campo ausente, de outro tipo ou longo demais |
+| `401` | `invalid_credentials` | e-mail ou senha errados |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
+
+```json
+{
+  "error": {
+    "code": "invalid_credentials",
+    "message": "E-mail ou senha incorretos.",
+    "fields": []
+  }
+}
+```
+
+### POST /auth/logout
+
+Encerra a sessão atual.
+
+- Autenticação: não é exigida
+
+Requisição sem corpo. Resposta de sucesso: `204`, que encerra a sessão no servidor e manda
+o navegador apagar o cookie (`Max-Age=0`). Sem sessão, ou com sessão vencida, a resposta é
+a mesma.
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `403` | `origin_not_allowed` | [origem](#origem-das-requisições) não aceita |
+
+### GET /auth/me
+
+Mostra a conta da sessão.
+
+- Autenticação: [sessão](#sessão)
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
+  "email": "ana@exemplo.com",
+  "created_at": "2026-12-01T14:00:00Z"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `401` | `not_authenticated` | sem sessão válida |
+
+```json
+{
+  "error": {
+    "code": "not_authenticated",
+    "message": "Entre na sua conta para continuar.",
+    "fields": []
+  }
+}
+```
+
+### GET /groups/{group_id}/members
+
+Lista quem tem acesso ao grupo: o dono primeiro, depois os membros por ordem de entrada
+(`created_at` crescente; empate por `user_id`).
+
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "items": [
+    {
+      "user_id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
+      "email": "ana@exemplo.com",
+      "role": "owner",
+      "created_at": "2026-12-01T14:30:00Z"
+    }
+  ]
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | `group_id` não é um UUID |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+
+### POST /groups/{group_id}/members
+
+Dá acesso ao grupo a uma conta cadastrada.
+
+- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+
+Requisição
+
+```json
+{ "email": "bia@exemplo.com" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `group_id` (caminho) | UUID | sim | grupo do dono |
+| `email` | texto | sim | formato de [e-mail](#contas) |
+
+Resposta de sucesso: `201`
+
+```json
+{
+  "user_id": "f4c8a1d7-2e69-4b03-8d5a-9c7e0b3f6a12",
+  "email": "bia@exemplo.com",
+  "role": "member",
+  "created_at": "2026-12-01T14:35:00Z"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | `group_id`, corpo ou `email` inválido |
+| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `404` | `user_not_found` | não há conta com o e-mail |
+| `409` | `already_member` | a conta já é dona ou membro |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) por conta |
+
+```json
+{
+  "error": {
+    "code": "user_not_found",
+    "message": "Não encontramos conta com esse e-mail.",
+    "fields": []
+  }
+}
+```
+
+### DELETE /groups/{group_id}/members/{user_id}
+
+Remove um membro, ou sai do grupo.
+
+- Autenticação: [sessão](#sessão); o dono remove membros, e cada membro pode remover a si
+  mesmo
+
+Requisição sem corpo. Resposta de sucesso: `204`.
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | identificador inválido |
+| `403` | `owner_required` | um membro tentou remover outra pessoa |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `404` | `member_not_found` | `user_id` não tem acesso ao grupo |
+| `409` | `owner_cannot_leave` | o dono pediu a própria remoção |
+
 ### POST /groups
 
 Cria um grupo, sem participantes.
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); quem cria é o dono
 
 Requisição
 
@@ -538,7 +991,8 @@ Resposta de sucesso: `201`
 {
   "id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
   "name": "Viagem de férias",
-  "created_at": "2026-12-01T14:30:00Z"
+  "created_at": "2026-12-01T14:30:00Z",
+  "role": "owner"
 }
 ```
 
@@ -553,10 +1007,10 @@ Erros
 
 ### GET /groups
 
-Lista todos os grupos, do mais novo para o mais antigo (`created_at` decrescente;
+Lista os grupos da conta, do mais novo para o mais antigo (`created_at` decrescente;
 empate por `id`).
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); só os grupos da conta
 
 Resposta de sucesso: `200`
 
@@ -566,7 +1020,8 @@ Resposta de sucesso: `200`
     {
       "id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
       "name": "Viagem de férias",
-      "created_at": "2026-12-01T14:30:00Z"
+      "created_at": "2026-12-01T14:30:00Z",
+      "role": "owner"
     }
   ]
 }
@@ -578,7 +1033,7 @@ Não há rota para um grupo só: a tela obtém o nome do grupo nesta lista.
 
 Adiciona um participante ao grupo, pelo nome.
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
 
 Requisição
 
@@ -614,7 +1069,7 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id`, corpo ou `name` inválido |
-| `404` | `group_not_found` | o grupo não existe |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 | `409` | `participant_name_taken` | nome já usado no grupo |
 
 Corpo do `404`:
@@ -646,7 +1101,7 @@ Corpo do `409`:
 Lista os participantes do grupo, na ordem em que foram adicionados (`created_at`
 crescente; empate por `id`).
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
 
 Resposta de sucesso: `200`
 
@@ -668,7 +1123,7 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id` não é um UUID |
-| `404` | `group_not_found` | o grupo não existe |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 
 Os corpos de `400` e `404` seguem o [formato de erros](#formato-de-erros), como nos
 exemplos acima.
@@ -677,7 +1132,7 @@ exemplos acima.
 
 Lança uma despesa no grupo e calcula a parte de cada pessoa.
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
 
 Requisição, dividindo com todos:
 
@@ -741,7 +1196,7 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id`, corpo ou campo inválido; participante fora do grupo |
-| `404` | `group_not_found` | o grupo não existe |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 
 Um grupo sem participantes não aceita despesas: `paid_by_id` não pertence a ele
 (`not_in_group`).
@@ -774,7 +1229,7 @@ Corpo do `400` com dois participantes de fora do grupo:
 Lista as despesas do grupo, com a parte de cada pessoa, da mais nova para a mais antiga
 (`created_at` decrescente; empate por `id`).
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
 
 Resposta de sucesso: `200`
 
@@ -807,13 +1262,13 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id` não é um UUID |
-| `404` | `group_not_found` | o grupo não existe |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 
 ### PUT /groups/{group_id}/expenses/{expense_id}
 
 Substitui os dados de uma despesa e recalcula as partes.
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
 
 Requisição, mantendo as mesmas pessoas na divisão:
 
@@ -860,7 +1315,7 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | identificador, corpo ou campo inválido; participante fora do grupo |
-| `404` | `group_not_found` | o grupo não existe |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 | `404` | `expense_not_found` | a despesa não existe nesse grupo |
 | `409` | `expense_changed` | a `version` enviada não é a atual |
 
@@ -882,7 +1337,7 @@ Não há rota para ler uma despesa só: `GET` neste endereço responde `405`.
 
 Exclui uma despesa e as partes dela.
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
 
 Requisição, sem corpo:
 
@@ -910,7 +1365,7 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | identificador ou `version` inválido ou ausente |
-| `404` | `group_not_found` | o grupo não existe |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 | `404` | `expense_not_found` | a despesa não existe nesse grupo, ou já foi excluída |
 | `409` | `expense_changed` | a `version` enviada não é a atual |
 
@@ -930,7 +1385,7 @@ Corpo do `404` da despesa:
 
 Mostra o [saldo](#saldos) de cada participante e as transferências sugeridas.
 
-- Autenticação: não
+- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
 
 Resposta de sucesso: `200`. Por trazer duas listas, não usa `{"items": [...]}`.
 `balances` traz todos os participantes do grupo, na ordem de inclusão. Exemplo com duas despesas: `1000`, paga por A e dividida por A, B e C; e
@@ -981,7 +1436,7 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id` não é um UUID |
-| `404` | `group_not_found` | o grupo não existe |
+| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 
 <!--
 Modelo para cada rota nova. Copie para a seção "Rotas" e inclua na tabela do início.
