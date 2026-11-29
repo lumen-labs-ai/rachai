@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryKey } from '@tanstack/react-query'
 import {
+  addMember,
   addParticipant,
   checkHealth,
   createExpense,
@@ -9,14 +10,19 @@ import {
   getBalances,
   listExpenses,
   listGroups,
+  listMembers,
   listParticipants,
+  removeMember,
   updateExpense,
 } from './client'
-import type { Expense, ExpenseChanges, Group, NewExpense, Participant } from './types'
+import type { Expense, ExpenseChanges, Group, Member, NewExpense, Participant } from './types'
 
 export const queryKeys = {
   health: ['health'] as const,
   groups: ['groups'] as const,
+  /** Começo das chaves de tudo o que é de um grupo. */
+  group: (groupId: string) => ['groups', groupId] as const,
+  members: (groupId: string) => ['groups', groupId, 'members'] as const,
   participants: (groupId: string) => ['groups', groupId, 'participants'] as const,
   expenses: (groupId: string) => ['groups', groupId, 'expenses'] as const,
   balances: (groupId: string) => ['groups', groupId, 'balances'] as const,
@@ -168,6 +174,63 @@ export function useExpenseList(groupId: string) {
       } catch {
         return null
       }
+    },
+  }
+}
+
+export function useMembers(groupId: string) {
+  return useQuery({
+    queryKey: queryKeys.members(groupId),
+    queryFn: () => listMembers(groupId),
+  })
+}
+
+export function useAddMember(groupId: string) {
+  // A API lista o dono primeiro e depois os membros por ordem de entrada.
+  return useCreateInList<Member & { id: string }, string>(
+    queryKeys.members(groupId),
+    async (email) => {
+      const member = await addMember(groupId, email)
+      return { ...member, id: member.user_id }
+    },
+    (list, created) => [...list.filter((item) => item.user_id !== created.user_id), created],
+  )
+}
+
+export function useRemoveMember(groupId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (userId: string) => removeMember(groupId, userId),
+    // Vale mesmo que a pessoa já tenha trocado de tela.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.members(groupId) })
+    },
+  })
+}
+
+/** Ajustes no que está guardado sobre um grupo. */
+export function useGroupCache(groupId: string) {
+  const queryClient = useQueryClient()
+
+  return {
+    /** Busca de novo tudo do grupo: o acesso ou o papel podem ter mudado. */
+    refresh() {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.groups })
+    },
+    removeMember(userId: string) {
+      queryClient.setQueryData<Member[]>(queryKeys.members(groupId), (list) =>
+        list?.filter((item) => item.user_id !== userId),
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.members(groupId) })
+    },
+    /** A conta perdeu o grupo: tira da lista e apaga o que estava guardado dele. */
+    forget() {
+      queryClient.removeQueries({ queryKey: queryKeys.group(groupId) })
+      queryClient.setQueryData<Group[]>(queryKeys.groups, (list) =>
+        list?.filter((item) => item.id !== groupId),
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.groups, exact: true })
     },
   }
 }

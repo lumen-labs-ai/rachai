@@ -4,13 +4,23 @@ import { apiError, renderApp, stubApi } from '../test/utils'
 
 const input = () => screen.getByLabelText('Nome do novo grupo')
 const button = () => screen.getByRole('button', { name: /Criar grupo|Criando/ })
-const list = () => screen.findByRole('list', { name: 'Todos os grupos' })
+const list = () => screen.findByRole('list', { name: 'Seus grupos' })
+
+/** A tela aparece depois de a sessão ser conferida. */
+async function openGroups() {
+  const view = renderApp()
+  await screen.findByLabelText('Nome do novo grupo')
+  return view
+}
 
 describe('Tela de grupos', () => {
   it('mostra carregando e depois a lista vazia', async () => {
-    stubApi()
-    renderApp()
+    let release = () => {}
+    const wait = new Promise<void>((resolve) => (release = resolve))
+    stubApi((url) => (url.endsWith('/groups') ? wait.then(() => undefined) : undefined))
+    await openGroups()
     expect(screen.getByText('Carregando grupos…')).toBeInTheDocument()
+    release()
     expect(await screen.findByText(/Nenhum grupo ainda/)).toBeInTheDocument()
   })
 
@@ -19,6 +29,7 @@ describe('Tela de grupos', () => {
       id,
       name,
       created_at: `2026-12-0${day}T14:30:00Z`,
+      role: 'owner',
     })
     stubApi((url) =>
       url.endsWith('/groups')
@@ -36,7 +47,7 @@ describe('Tela de grupos', () => {
 
   it('cria um grupo, mostra na lista, limpa o campo e mantém o foco', async () => {
     const api = stubApi()
-    const { user } = renderApp()
+    const { user } = await openGroups()
     await screen.findByText(/Nenhum grupo ainda/)
 
     await user.type(input(), '  Viagem   de férias {Enter}')
@@ -50,7 +61,7 @@ describe('Tela de grupos', () => {
 
   it('mantém os grupos depois de recarregar', async () => {
     stubApi()
-    const first = renderApp()
+    const first = await openGroups()
     await first.user.type(input(), 'República{Enter}')
     await screen.findByText('Grupo “República” criado.')
     first.unmount()
@@ -64,7 +75,7 @@ describe('Tela de grupos', () => {
   it('aceita dois grupos com o mesmo nome', async () => {
     const api = stubApi()
     await api.seed('/groups', 'Almoço')
-    const { user } = renderApp()
+    const { user } = await openGroups()
     await list()
 
     await user.type(input(), 'Almoço{Enter}')
@@ -77,7 +88,7 @@ describe('Tela de grupos', () => {
     ['só com espaços', '    '],
   ])('recusa nome %s sem chamar a API', async (_label, value) => {
     const api = stubApi()
-    const { user } = renderApp()
+    const { user } = await openGroups()
     await screen.findByText(/Nenhum grupo ainda/)
 
     if (value) await user.type(input(), value)
@@ -93,7 +104,7 @@ describe('Tela de grupos', () => {
 
   it('apaga o erro quando a pessoa volta a digitar', async () => {
     stubApi()
-    const { user } = renderApp()
+    const { user } = await openGroups()
     await user.click(button())
 
     await user.type(input(), 'A')
@@ -104,7 +115,7 @@ describe('Tela de grupos', () => {
 
   it('recusa nome com mais de 80 caracteres sem chamar a API', async () => {
     const api = stubApi()
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.click(input())
     await user.paste('a'.repeat(81))
@@ -116,7 +127,7 @@ describe('Tela de grupos', () => {
 
   it('no texto bruto longo demais, mesmo quase só espaços, cita o limite do campo', async () => {
     const api = stubApi()
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.click(input())
     await user.paste(`Ana${' '.repeat(998)}`)
@@ -130,7 +141,7 @@ describe('Tela de grupos', () => {
 
   it('aceita 80 emojis, contados como 80 caracteres', async () => {
     const api = stubApi()
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.click(input())
     await user.paste('🍕'.repeat(80))
@@ -149,7 +160,7 @@ describe('Tela de grupos', () => {
         ? apiError(400, 'validation_error', 'Dados inválidos.', [{ field: 'name', code, message }])
         : undefined,
     )
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.type(input(), 'Ana{Enter}')
 
@@ -167,7 +178,7 @@ describe('Tela de grupos', () => {
           ])
         : undefined,
     )
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.type(input(), 'Ana{Enter}')
 
@@ -186,7 +197,7 @@ describe('Tela de grupos', () => {
   ])('com %s, mostra mensagem genérica e permite tentar de novo', async (_label, fail) => {
     let broken = true
     stubApi((_url, init) => (init.method === 'POST' && broken ? fail() : undefined))
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.type(input(), 'Praia{Enter}')
 
@@ -208,7 +219,7 @@ describe('Tela de grupos', () => {
     const api = stubApi((_url, init) =>
       init.method === 'POST' ? wait.then(() => undefined as never) : undefined,
     )
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.type(input(), 'Praia{Enter}{Enter}')
 
@@ -227,7 +238,7 @@ describe('Tela de grupos', () => {
         ? apiError(500, 'internal_error', 'Falha inesperada. Tente de novo.')
         : undefined,
     )
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Falha inesperada. Tente de novo.')
     expect(screen.queryByText(/Nenhum grupo ainda/)).not.toBeInTheDocument()
@@ -251,7 +262,7 @@ describe('Tela de grupos', () => {
       }
       return undefined
     })
-    const { user } = renderApp()
+    const { user } = await openGroups()
 
     await user.type(input(), 'Praia{Enter}')
     await screen.findByText('Grupo “Praia” criado.')

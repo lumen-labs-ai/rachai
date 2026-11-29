@@ -13,7 +13,7 @@ import {
 import { ApiError } from './errors'
 import { shouldRetry } from './queryClient'
 
-const group = { id: 'g1', name: 'Praia', created_at: '2026-12-01T14:30:00Z' }
+const group = { id: 'g1', name: 'Praia', created_at: '2026-12-01T14:30:00Z', role: 'owner' }
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve(response))
@@ -31,6 +31,8 @@ describe('cliente da API', () => {
     expect(url).toBe(`${API_URL}/groups`)
     expect(init.method).toBe('GET')
     expect(init.body).toBeUndefined()
+    // O cookie da sessão vai junto, mesmo com a API em outra porta.
+    expect(init.credentials).toBe('include')
   })
 
   it('envia o POST em JSON como no contrato', async () => {

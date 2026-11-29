@@ -1,8 +1,32 @@
 // Formatos definidos em docs/api.md. Os nomes dos campos são os da API.
+/** Papel da conta no grupo. */
+export type Role = 'owner' | 'member'
+
 export interface Group {
   id: string
   name: string
   created_at: string
+  /** Papel da conta que pediu. */
+  role: Role
+}
+
+export interface User {
+  id: string
+  email: string
+  created_at: string
+}
+
+export interface Member {
+  user_id: string
+  email: string
+  role: Role
+  /** Quando passou a ter acesso ao grupo. */
+  created_at: string
+}
+
+export interface Credentials {
+  email: string
+  password: string
 }
 
 export interface Participant {

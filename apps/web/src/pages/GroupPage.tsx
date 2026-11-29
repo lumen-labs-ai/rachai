@@ -1,10 +1,26 @@
-import { NavLink, Outlet, useMatch, useParams } from 'react-router'
+import { useEffect } from 'react'
+import { NavLink, Outlet, useMatch, useNavigate, useParams } from 'react-router'
 import { isGroupNotFound } from '../api/errors'
-import { useGroups, useParticipants } from '../api/queries'
+import { useGroupCache, useGroups, useParticipants } from '../api/queries'
 import { BackLink } from '../components/BackLink'
 import { styles } from '../components/styles'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import type { GroupContext } from './groupContext'
+
+/** O grupo não existe, ou a conta não tem acesso: avisa na lista de grupos. */
+function GroupGone({ groupId }: { groupId: string }) {
+  const navigate = useNavigate()
+  const { forget } = useGroupCache(groupId)
+
+  useEffect(() => {
+    void navigate('/', { replace: true, state: { notice: 'group_not_found' } })
+    forget()
+    // Só uma vez, ao descobrir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return <p role="status">Grupo não encontrado.</p>
+}
 
 function GroupDetails({ groupId }: { groupId: string }) {
   // Não há rota para um grupo só: o nome vem da lista de grupos.
@@ -13,24 +29,21 @@ function GroupDetails({ groupId }: { groupId: string }) {
   const participants = useParticipants(groupId)
   const onExpenses = useMatch('/grupos/:groupId/despesas') !== null
   const onBalances = useMatch('/grupos/:groupId/saldos') !== null
-  const section = onExpenses ? 'Despesas' : onBalances ? 'Saldos' : null
+  const onMembers = useMatch('/grupos/:groupId/membros') !== null
+  const section = onExpenses
+    ? 'Despesas'
+    : onBalances
+      ? 'Saldos'
+      : onMembers
+        ? 'Membros'
+        : null
 
   const notFound = isGroupNotFound(participants.error)
   const name = groups.data?.find((group) => group.id === groupId)?.name
-  const title = notFound
-    ? 'Grupo não encontrado'
-    : (name ?? (groups.isFetching ? 'Carregando grupo…' : 'Grupo'))
-  useDocumentTitle(section && !notFound ? `${section} · ${title}` : title)
+  const title = name ?? (groups.isFetching ? 'Carregando grupo…' : 'Grupo')
+  useDocumentTitle(section ? `${section} · ${title}` : title)
 
-  if (notFound) {
-    return (
-      <div className="flex flex-col gap-4">
-        <h1 className="text-2xl font-bold">{title}</h1>
-        <p role="alert">Este grupo não existe. Confira o endereço ou escolha outro na lista.</p>
-        <BackLink />
-      </div>
-    )
-  }
+  if (notFound) return <GroupGone groupId={groupId} />
 
   return (
     <div className="flex flex-col gap-6">
@@ -39,7 +52,7 @@ function GroupDetails({ groupId }: { groupId: string }) {
         <h1 className="text-2xl font-bold wrap-anywhere">{title}</h1>
       </div>
 
-      <nav aria-label="Seções do grupo" className="flex flex-wrap gap-2">
+      <nav aria-label="Seções do grupo" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <NavLink to="." end className={styles.tab}>
           Participantes
         </NavLink>
@@ -48,6 +61,9 @@ function GroupDetails({ groupId }: { groupId: string }) {
         </NavLink>
         <NavLink to="saldos" className={styles.tab}>
           Saldos
+        </NavLink>
+        <NavLink to="membros" className={styles.tab}>
+          Membros
         </NavLink>
       </nav>
 

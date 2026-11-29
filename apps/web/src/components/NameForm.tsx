@@ -25,7 +25,7 @@ interface NameFormProps {
 // Erros sobre o nome digitado aparecem ligados ao campo.
 function nameFieldMessage(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null
-  if (error.code === 'participant_name_taken') return error.message
+  if (error.code === 'participant_name_taken') return errorMessage(error)
   return error.fields.find((item) => item.field === 'name')?.message ?? null
 }
 
