@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.db import use_single_snapshot
 from app.models import Expense, ExpenseShare
-from app.services.participants import list_participants
+from app.services.access import GroupAccess
+from app.services.participants import participants_of
 from app.services.transfers import Transfer, suggest_transfers
 
 
@@ -34,10 +35,12 @@ def _sum_by_participant(session: Session, query: Select) -> dict[uuid.UUID, int]
     return {participant_id: int(total) for participant_id, total in session.execute(query)}
 
 
-def get_balances(session: Session, group_id: uuid.UUID) -> GroupBalances:
+def get_balances(session: Session, access: GroupAccess) -> GroupBalances:
     """Sempre 4 consultas, com as somas feitas no PostgreSQL, sobre um único retrato."""
     use_single_snapshot(session)
-    participants = list_participants(session, group_id)  # consultas 1 (grupo, 404) e 2
+    access.find(session)  # consulta 1: o grupo, já conferindo o acesso
+    group_id = access.group_id
+    participants = participants_of(session, group_id)  # consulta 2
     paid = _sum_by_participant(
         session,
         select(Expense.paid_by_id, func.sum(Expense.amount_cents))

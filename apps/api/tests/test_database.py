@@ -10,9 +10,17 @@ from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db import database_url, get_engine, to_sqlalchemy_url
-from app.main import app
+from tests.helpers import new_client, register, take_ownership
 
-TABLES = {"groups", "participants", "expenses", "expense_shares"}
+TABLES = {
+    "groups",
+    "participants",
+    "expenses",
+    "expense_shares",
+    "users",
+    "sessions",
+    "group_members",
+}
 
 
 def test_uses_psycopg_driver() -> None:
@@ -164,6 +172,9 @@ def test_new_migration_keeps_existing_data(client: TestClient, alembic_config: C
         assert "expenses" not in inspect(get_engine()).get_table_names()
     finally:
         command.upgrade(alembic_config, "head")
+    # A volta apagou as contas: os dados antigos voltam a aparecer para quem os assumir.
+    register(client)
+    assert take_ownership(get_engine()) == 1
 
     assert client.get("/groups").json() == {"items": [group]}
     participants = client.get(f"/groups/{group['id']}/participants").json()
@@ -215,6 +226,8 @@ def test_version_migration_gives_existing_expenses_version_1(
     finally:
         get_engine().dispose()
         command.upgrade(alembic_config, "head")
+    register(client)
+    take_ownership(get_engine())
 
     (expense,) = client.get(f"/groups/{group}/expenses").json()["items"]
     assert (expense["id"], expense["amount_cents"], expense["version"]) == (expense_id, 700, 1)
@@ -224,6 +237,120 @@ def test_version_migration_gives_existing_expenses_version_1(
         json={"description": "Editada", "amount_cents": 800, "paid_by_id": person, "version": 1},
     )
     assert (edited.status_code, edited.json()["version"]) == (200, 2)
+
+
+def test_migration_creates_the_account_tables(database: Engine) -> None:
+    inspector = inspect(database)
+    tables = ("users", "sessions", "group_members")
+    columns = {
+        table: {
+            column["name"]: (str(column["type"]), column["nullable"])
+            for column in inspector.get_columns(table)
+        }
+        for table in tables
+    }
+    assert columns == {
+        "users": {
+            "id": ("UUID", False),
+            "email": ("VARCHAR(254)", False),
+            "password_hash": ("TEXT", False),
+            "created_at": ("TIMESTAMP", False),
+        },
+        "sessions": {
+            "token_hash": ("CHAR(64)", False),
+            "user_id": ("UUID", False),
+            "created_at": ("TIMESTAMP", False),
+            "expires_at": ("TIMESTAMP", False),
+        },
+        "group_members": {
+            "group_id": ("UUID", False),
+            "user_id": ("UUID", False),
+            "role": ("VARCHAR(6)", False),
+            "created_at": ("TIMESTAMP", False),
+        },
+    }
+    assert [u["name"] for u in inspector.get_unique_constraints("users")] == ["uq_users_email"]
+    assert inspector.get_pk_constraint("group_members")["name"] == "pk_group_members"
+    foreign_keys = {
+        (table, key["constrained_columns"][0], key["referred_table"])
+        for table in tables
+        for key in inspector.get_foreign_keys(table)
+        if not key["options"].get("ondelete")
+    }
+    assert foreign_keys == {
+        ("sessions", "user_id", "users"),
+        ("group_members", "group_id", "groups"),
+        ("group_members", "user_id", "users"),
+    }
+    with database.connect() as connection:
+        definitions = dict(
+            connection.execute(
+                text("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'")
+            ).all()
+        )
+    owner_index = definitions["uq_group_members_owner"]
+    assert owner_index.startswith("CREATE UNIQUE INDEX")
+    assert "(group_id) WHERE ((role)::text = 'owner'::text)" in owner_index
+    assert "ix_group_members_user_id" in definitions
+    assert "ix_sessions_user_id" in definitions
+
+
+def test_accounts_migration_changes_no_existing_data(
+    client: TestClient, alembic_config: Config
+) -> None:
+    group = client.post("/groups", json={"name": "Antigo"}).json()
+    participant = client.post(f"/groups/{group['id']}/participants", json={"name": "Bia"}).json()
+    body = {"description": "Mercado", "amount_cents": 700, "paid_by_id": participant["id"]}
+    expense = client.post(f"/groups/{group['id']}/expenses", json=body).json()
+
+    def rows() -> list:
+        # `xmin` muda se a linha for regravada.
+        with get_engine().connect() as connection:
+            return [
+                connection.execute(text(f"SELECT xmin::text, * FROM {table} ORDER BY 2")).all()
+                for table in ("groups", "participants", "expenses", "expense_shares")
+            ]
+
+    get_engine().dispose()
+    command.downgrade(alembic_config, "0003")
+    try:
+        assert "users" not in inspect(get_engine()).get_table_names()
+        before = rows()
+        get_engine().dispose()
+    finally:
+        command.upgrade(alembic_config, "head")
+
+    assert rows() == before
+    with get_engine().connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM group_members")) == 0
+    # Sem o comando, o grupo antigo não aparece para ninguém.
+    register(client)
+    assert client.get("/groups").json() == {"items": []}
+    assert client.get(f"/groups/{group['id']}/expenses").status_code == 404
+    assert take_ownership(get_engine()) == 1
+    assert client.get("/groups").json() == {"items": [group]}
+    assert client.get(f"/groups/{group['id']}/expenses").json() == {"items": [expense]}
+
+
+@pytest.mark.parametrize(
+    ("role", "constraint"),
+    [("owner", "uq_group_members_owner"), ("admin", "ck_group_members_role")],
+)
+def test_database_refuses_second_owner_and_unknown_role(
+    client: TestClient, sign_up, clean_database: Engine, role: str, constraint: str
+) -> None:
+    group = client.post("/groups", json={"name": "Grupo"}).json()["id"]
+    other = sign_up("bia@exemplo.com").get("/auth/me").json()["id"]
+
+    with pytest.raises(IntegrityError, match=constraint):
+        with clean_database.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO group_members (group_id, user_id, role) "
+                    "VALUES (:group, :user, :role)"
+                ),
+                {"group": group, "user": other, "role": role},
+            )
 
 
 def test_migration_can_be_reverted_and_reapplied(alembic_config: Config, database: Engine) -> None:
@@ -249,7 +376,7 @@ def test_data_survives_an_api_restart(client: TestClient, alembic_config: Config
     get_engine.cache_clear()
     command.upgrade(alembic_config, "head")
 
-    with TestClient(app) as restarted:
+    with new_client(cookies=client.cookies) as restarted:  # a sessão continua valendo
         assert restarted.get("/groups").json() == {"items": [group]}
         participants = restarted.get(f"/groups/{group['id']}/participants").json()
         expenses = restarted.get(f"/groups/{group['id']}/expenses").json()

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.db import get_engine
-from tests.helpers import assert_field_errors, assert_utc
+from tests.helpers import assert_field_errors, assert_utc, take_ownership
 
 
 def test_creates_group(client: TestClient) -> None:
@@ -14,14 +14,15 @@ def test_creates_group(client: TestClient) -> None:
 
     assert response.status_code == 201
     body = response.json()
-    assert set(body) == {"id", "name", "created_at"}
+    assert set(body) == {"id", "name", "created_at", "role"}
+    assert body["role"] == "owner"
     assert uuid.UUID(body["id"]).version == 4
     assert body["name"] == "Viagem de férias"
     assert_utc(body["created_at"])
 
 
 def test_returns_and_stores_the_normalized_name(client: TestClient) -> None:
-    response = client.post("/groups", json={"name": "  República \t\n  do   Zé "})
+    response = client.post("/groups", json={"name": "  Repu\u0301blica \t\n  do   Ze\u0301 "})
 
     assert response.status_code == 201
     assert response.json()["name"] == "República do Zé"
@@ -55,6 +56,7 @@ def test_breaks_ties_by_id(client: TestClient, clean_database: Engine) -> None:
                 ),
                 {"id": group_id},
             )
+    take_ownership(clean_database)
 
     items = client.get("/groups").json()["items"]
 
