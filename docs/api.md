@@ -12,12 +12,12 @@ aqui antes da implementação.
 | [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants) | implementada |
 | [`POST /groups/{group_id}/expenses`](#post-groupsgroup_idexpenses) | implementada |
 | [`GET /groups/{group_id}/expenses`](#get-groupsgroup_idexpenses) | implementada |
-| [`PUT /groups/{group_id}/expenses/{expense_id}`](#put-groupsgroup_idexpensesexpense_id) | contrato, ainda não implementada |
-| [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | contrato, ainda não implementada |
-| [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | contrato, ainda não implementada |
+| [`PUT /groups/{group_id}/expenses/{expense_id}`](#put-groupsgroup_idexpensesexpense_id) | implementada |
+| [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | implementada |
+| [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | implementada |
 
-Também ainda não implementados, nas rotas que já existem: o campo `version` da
-[despesa](#expense) e os [limites de tamanho](#limites-de-tamanho).
+Também ainda não implementados, nas rotas que já existem: os
+[limites de tamanho](#limites-de-tamanho).
 
 ## Convenções
 

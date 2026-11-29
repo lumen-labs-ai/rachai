@@ -1,9 +1,8 @@
 # Arquitetura do Rachaí
 
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
-técnica, grupos e participantes e despesas com divisão igual (implementadas na API).
-Também define saldos, edição e exclusão de despesas e limites de tamanho, ainda não
-implementados.
+técnica, grupos e participantes, despesas com divisão igual, edição, exclusão e saldos
+(implementados na API). Também define limites de tamanho, ainda não implementados.
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -129,8 +128,8 @@ Classes `Group` e `Participant`; tabelas `groups` e `participants`.
 
 #### Despesas
 
-Criado pela migração `0002`. A coluna `version` está prevista para uma migração nova, em
-que as despesas existentes recebem `1`.
+Criado pela migração `0002`. A coluna `version` veio na `0003`, em que as despesas que já
+existiam receberam `1`.
 
 ```mermaid
 erDiagram
@@ -192,7 +191,7 @@ colunas são obrigatórias.
 
 #### Concorrência e saldos
 
-Previsto com a edição, a exclusão e os saldos
+Usado pela edição, pela exclusão e pelos saldos
 ([ADR 0005](adr/0005-saldos-e-transferencias.md) e
 [ADR 0006](adr/0006-editar-e-excluir-despesas.md)).
 
