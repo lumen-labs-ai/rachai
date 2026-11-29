@@ -1,7 +1,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -13,7 +23,7 @@ AMOUNT_MAX_CENTS = 100_000_000  # R$ 1.000.000,00
 
 
 class ExpenseShare(Base):
-    """A parte de uma pessoa, calculada e gravada na criação da despesa (ADR 0004)."""
+    """A parte de uma pessoa, gravada na criação e a cada edição (ADRs 0004 e 0006)."""
 
     __tablename__ = "expense_shares"
     __table_args__ = (CheckConstraint("share_cents >= 0", name="share_cents_not_negative"),)
@@ -36,6 +46,7 @@ class Expense(Base):
             f"amount_cents BETWEEN {AMOUNT_MIN_CENTS} AND {AMOUNT_MAX_CENTS}",
             name="amount_cents_range",
         ),
+        CheckConstraint("version >= 1", name="version_positive"),
         Index("ix_expenses_group_id_created_at", "group_id", "created_at"),
     )
 
@@ -46,7 +57,13 @@ class Expense(Base):
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    share_rows: Mapped[list[ExpenseShare]] = relationship(lazy="raise")
+    # Começa em 1 e sobe a cada edição (ADR 0006).
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+
+    # `delete-orphan`: parte retirada da lista, ou de uma despesa excluída, é apagada.
+    share_rows: Mapped[list[ExpenseShare]] = relationship(
+        lazy="raise", cascade="all, delete-orphan"
+    )
 
     @property
     def shares(self) -> list[ExpenseShare]:

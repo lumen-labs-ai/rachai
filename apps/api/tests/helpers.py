@@ -1,6 +1,17 @@
 from datetime import datetime, timedelta
 
+from fastapi.testclient import TestClient
 from httpx2 import Response
+
+
+def add_participants(client: TestClient, group_id: str, *names: str) -> list[str]:
+    """Adiciona na ordem informada e devolve os `id`s."""
+    ids = []
+    for name in names:
+        response = client.post(f"/groups/{group_id}/participants", json={"name": name})
+        assert response.status_code == 201, response.text
+        ids.append(response.json()["id"])
+    return ids
 
 
 def assert_error(response: Response, status: int, code: str) -> None:

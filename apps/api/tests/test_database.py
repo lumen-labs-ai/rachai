@@ -80,6 +80,7 @@ def test_migration_creates_the_expense_tables(database: Engine) -> None:
             "description": ("VARCHAR(100)", False),
             "amount_cents": ("BIGINT", False),
             "created_at": ("TIMESTAMP", False),
+            "version": ("INTEGER", False),
         },
         "expense_shares": {
             "expense_id": ("UUID", False),
@@ -112,6 +113,7 @@ def test_migration_creates_the_expense_tables(database: Engine) -> None:
         "ck_expenses_description_not_empty",
         "ck_expenses_amount_cents_range",
         "ck_expense_shares_share_cents_not_negative",
+        "ck_expenses_version_positive",
     }
 
 
@@ -167,6 +169,61 @@ def test_new_migration_keeps_existing_data(client: TestClient, alembic_config: C
     participants = client.get(f"/groups/{group['id']}/participants").json()
     assert participants == {"items": [participant]}
     assert client.get(f"/groups/{group['id']}/expenses").json() == {"items": []}
+
+
+def test_database_refuses_version_below_1(client: TestClient, clean_database: Engine) -> None:
+    group = client.post("/groups", json={"name": "Grupo"}).json()["id"]
+    person = client.post(f"/groups/{group}/participants", json={"name": "Ana"}).json()["id"]
+
+    with pytest.raises(IntegrityError, match="ck_expenses_version_positive"):
+        with clean_database.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO expenses "
+                    "(id, group_id, paid_by_id, description, amount_cents, version) "
+                    "VALUES (:id, :group, :person, 'x', 1, 0)"
+                ),
+                {"id": uuid.uuid4(), "group": group, "person": person},
+            )
+
+
+def test_version_migration_gives_existing_expenses_version_1(
+    client: TestClient, alembic_config: Config
+) -> None:
+    group = client.post("/groups", json={"name": "Antes"}).json()["id"]
+    person = client.post(f"/groups/{group}/participants", json={"name": "Ana"}).json()["id"]
+    expense_id = str(uuid.uuid4())
+
+    # Volta ao esquema sem `version` e grava uma despesa como a versão anterior gravava.
+    get_engine().dispose()
+    command.downgrade(alembic_config, "0002")
+    try:
+        columns = {c["name"] for c in inspect(get_engine()).get_columns("expenses")}
+        assert "version" not in columns
+        with get_engine().begin() as connection:
+            values = {"id": expense_id, "group": group, "person": person}
+            connection.execute(
+                text(
+                    "INSERT INTO expenses (id, group_id, paid_by_id, description, amount_cents) "
+                    "VALUES (:id, :group, :person, 'Antiga', 700)"
+                ),
+                values,
+            )
+            connection.execute(
+                text("INSERT INTO expense_shares VALUES (:id, :person, 700)"), values
+            )
+    finally:
+        get_engine().dispose()
+        command.upgrade(alembic_config, "head")
+
+    (expense,) = client.get(f"/groups/{group}/expenses").json()["items"]
+    assert (expense["id"], expense["amount_cents"], expense["version"]) == (expense_id, 700, 1)
+    assert expense["shares"] == [{"participant_id": person, "share_cents": 700}]
+    edited = client.put(
+        f"/groups/{group}/expenses/{expense_id}",
+        json={"description": "Editada", "amount_cents": 800, "paid_by_id": person, "version": 1},
+    )
+    assert (edited.status_code, edited.json()["version"]) == (200, 2)
 
 
 def test_migration_can_be_reverted_and_reapplied(alembic_config: Config, database: Engine) -> None:
