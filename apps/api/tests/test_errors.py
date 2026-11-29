@@ -112,6 +112,7 @@ def test_docs_show_400_instead_of_422() -> None:
         ("/groups/{group_id}/participants", "get"): {"200", "400", "404"},
         ("/groups/{group_id}/expenses", "post"): {"201", "400", "404"},
         ("/groups/{group_id}/expenses", "get"): {"200", "400", "404"},
+        ("/groups/{group_id}/balances", "get"): {"200", "400", "404"},
         ("/health", "get"): {"200"},
     }
     assert "ErrorResponse" in schema["components"]["schemas"]

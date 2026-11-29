@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.db import use_single_snapshot
 from app.errors import NotInGroupError
 from app.models import Expense, ExpenseShare
 from app.services.groups import get_group
@@ -59,6 +60,8 @@ def create_expense(
 
 def list_expenses(session: Session, group_id: uuid.UUID) -> Sequence[Expense]:
     """Da mais nova para a mais antiga; empate por `id`. As partes vêm junto."""
+    # Totais e partes vêm em consultas separadas: precisam ser da mesma versão.
+    use_single_snapshot(session)
     get_group(session, group_id)
     query = (
         select(Expense)

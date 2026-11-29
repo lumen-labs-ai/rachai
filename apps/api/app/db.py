@@ -28,6 +28,15 @@ def get_engine() -> Engine:
     return create_engine(database_url(), pool_pre_ping=True, hide_parameters=True)
 
 
+def use_single_snapshot(session: Session) -> None:
+    """Faz as consultas seguintes verem o mesmo retrato do banco (`REPEATABLE READ`).
+
+    Chame antes da primeira consulta da transação. A conexão volta ao padrão ao ser
+    devolvida ao pool.
+    """
+    session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+
+
 def get_session() -> Iterator[Session]:
     """Uma sessão por requisição. Quem faz o `commit` é o serviço."""
     with Session(get_engine(), expire_on_commit=False) as session:
