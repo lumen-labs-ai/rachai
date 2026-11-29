@@ -19,12 +19,15 @@ Rachaí é um sistema para dividir contas entre amigos.
   `.env.example` com valores de exemplo.
 - Antes do primeiro commit, confira `git config user.name` e `git config user.email`.
   O e-mail do commit fica público: use o endereço `noreply` da conta do GitHub.
-- Nunca faça push direto na `main`. Só o dono do projeto faz merge e aprova deploy.
+- Nunca faça push direto na `main`. Somente a CEO faz merge, nas condições de
+  [Merge na `main`](#merge-na-main). Ninguém mais mescla.
 - Dinheiro é sempre inteiro em centavos, nunca float
   ([ADR 0001](docs/adr/0001-dinheiro-em-centavos.md)).
 - Senhas são sempre armazenadas com hash. Toda entrada é validada na API.
 - Prefira o simples. Microsserviços, filas e cache só com necessidade real e um ADR.
-- Nenhuma conta, serviço pago, domínio ou deploy em nuvem sem aprovação do dono.
+- Exigem aprovação do dono do projeto: deploy, publicação, conta, domínio, serviço pago,
+  apagar dados e mudar configurações (do repositório, inclusive a proteção da `main`, da
+  organização ou de serviços).
 
 ## Papéis
 
@@ -54,6 +57,23 @@ Rachaí é um sistema para dividir contas entre amigos.
    leva uma captura.
 8. A QA verifica. A Tech Lead revisa arquitetura, segurança, nomes e testes.
 9. Reprovado: o autor corrige na mesma branch.
+10. Aprovado: a CEO faz o merge, se o PR cumprir as condições abaixo.
+
+O time conduz a sprint até a entrega ficar pronta para a revisão do dono do projeto.
+
+## Merge na `main`
+
+Somente a CEO (Helena) faz o merge, e só de um PR que cumpra todas as condições:
+
+- **QA aprovado no commit atual:** o comentário "QA aprovado" se refere ao último commit do
+  PR. Commit novo depois da aprovação exige nova verificação, mesmo que a label continue no
+  PR.
+- **CI verde** nesse mesmo commit.
+- **Sem conflito** com a `main`.
+
+A proteção da `main` não é contornada: nada de privilégio de administrador para pular
+regras, push forçado ou desligar regra ou verificação. Se faltar uma condição, o PR não é
+mesclado.
 
 ## Comandos
 
