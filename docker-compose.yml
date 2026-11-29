@@ -5,6 +5,9 @@ name: rachai
 services:
   db:
     image: postgres:16-alpine
+    # terse: o log não grava o DETAIL dos erros, onde o PostgreSQL repete os valores da
+    # linha (por exemplo, o nome em um 409). A mensagem do erro continua no log.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rachai}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rachai_dev}
