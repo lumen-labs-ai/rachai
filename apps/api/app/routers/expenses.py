@@ -1,9 +1,16 @@
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query, Response
 
 from app.routers.common import SessionDep, error_docs
-from app.schemas.expense import ExpenseCreate, ExpenseList, ExpenseRead
+from app.schemas.expense import (
+    ExpenseCreate,
+    ExpenseList,
+    ExpenseRead,
+    ExpenseUpdate,
+    VersionParam,
+)
 from app.services import expenses as service
 
 router = APIRouter(prefix="/groups/{group_id}/expenses", tags=["expenses"])
@@ -24,3 +31,34 @@ def create_expense(group_id: uuid.UUID, payload: ExpenseCreate, session: Session
 @router.get("", response_model=ExpenseList, responses=error_docs(400, 404))
 def list_expenses(group_id: uuid.UUID, session: SessionDep):
     return {"items": service.list_expenses(session, group_id)}
+
+
+@router.put("/{expense_id}", response_model=ExpenseRead, responses=error_docs(400, 404, 409))
+def update_expense(
+    group_id: uuid.UUID, expense_id: uuid.UUID, payload: ExpenseUpdate, session: SessionDep
+):
+    return service.update_expense(
+        session,
+        group_id,
+        expense_id,
+        description=payload.description,
+        amount_cents=payload.amount_cents,
+        paid_by_id=payload.paid_by_id,
+        split_between_ids=payload.split_between_ids,
+        version=payload.version,
+    )
+
+
+@router.delete(
+    "/{expense_id}",
+    status_code=204,
+    response_class=Response,
+    responses=error_docs(400, 404, 409),
+)
+def delete_expense(
+    group_id: uuid.UUID,
+    expense_id: uuid.UUID,
+    version: Annotated[VersionParam, Query()],
+    session: SessionDep,
+) -> None:
+    service.delete_expense(session, group_id, expense_id, version=version)

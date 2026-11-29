@@ -1,5 +1,6 @@
 """Despesas (docs/api.md, "Regras para despesas")."""
 
+import re
 import uuid
 from functools import partial
 from typing import Annotated
@@ -13,8 +14,11 @@ from app.schemas.common import RequestModel, ResponseModel, UtcDatetime
 from app.schemas.names import normalize_name
 
 SPLIT_MAX_ITEMS = 500
+VERSION_MIN = 1
+VERSION_MAX = 2_147_483_647  # o maior `integer` do PostgreSQL
 
 _UUID = TypeAdapter(uuid.UUID)
+_INTEGER_TEXT = re.compile(r"-?[0-9]+")
 
 
 def _amount(value: object) -> int:
@@ -70,6 +74,38 @@ def _split_between(value: object) -> list[uuid.UUID]:
     return ids
 
 
+def _invalid_version_type() -> PydanticCustomError:
+    return PydanticCustomError("invalid_type", "A versão precisa ser um número inteiro.")
+
+
+def _version(value: object) -> int:
+    """`version` no corpo: inteiro em JSON."""
+    if value is None:
+        raise PydanticCustomError("required", "Informe a versão da despesa.")
+    if type(value) is not int:
+        raise _invalid_version_type()
+    if not VERSION_MIN <= value <= VERSION_MAX:
+        raise PydanticCustomError(
+            "out_of_range", f"A versão precisa ir de {VERSION_MIN} a {VERSION_MAX}."
+        )
+    return value
+
+
+def _version_text(value: object) -> int:
+    """`version` na consulta: chega como texto, só com dígitos e sinal."""
+    if not isinstance(value, str) or not _INTEGER_TEXT.fullmatch(value):
+        raise _invalid_version_type()
+    # Um texto enorme nem chega a virar número: já está fora do intervalo.
+    significant = value.lstrip("-").lstrip("0")
+    if len(significant) > len(str(VERSION_MAX)):
+        return _version(VERSION_MAX + 1)
+    return _version(int(value))
+
+
+_VERSION_DOCS = Field(json_schema_extra={"minimum": VERSION_MIN, "maximum": VERSION_MAX})
+Version = Annotated[int, BeforeValidator(_version), _VERSION_DOCS]
+VersionParam = Annotated[int, BeforeValidator(_version_text), _VERSION_DOCS]
+
 ExpenseDescription = Annotated[
     str,
     BeforeValidator(
@@ -97,6 +133,15 @@ class ExpenseCreate(RequestModel):
     split_between_ids: SplitBetweenIds = None
 
 
+class ExpenseUpdate(ExpenseCreate):
+    """As regras da criação, mais a versão que a tela mostrou.
+
+    Aqui, `split_between_ids` ausente mantém as pessoas que já estão na divisão.
+    """
+
+    version: Version
+
+
 class ShareRead(ResponseModel):
     participant_id: uuid.UUID
     share_cents: int
@@ -110,6 +155,7 @@ class ExpenseRead(ResponseModel):
     paid_by_id: uuid.UUID
     shares: list[ShareRead]
     created_at: UtcDatetime
+    version: int
 
 
 class ExpenseList(ResponseModel):

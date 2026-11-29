@@ -7,18 +7,9 @@ from sqlalchemy import Engine, event, text
 
 from app.db import get_engine
 from app.services import expenses as expenses_service
-from tests.helpers import assert_error, assert_field_errors, assert_utc
+from tests.helpers import add_participants, assert_error, assert_field_errors, assert_utc
 
 UNKNOWN_ID = "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10"
-
-
-def add_participants(client: TestClient, group_id: str, *names: str) -> list[str]:
-    ids = []
-    for name in names:
-        response = client.post(f"/groups/{group_id}/participants", json={"name": name})
-        assert response.status_code == 201
-        ids.append(response.json()["id"])
-    return ids
 
 
 def insert_participants(
@@ -84,6 +75,7 @@ def test_creates_expense_split_between_everyone(
         "paid_by_id",
         "shares",
         "created_at",
+        "version",
     }
     assert uuid.UUID(expense["id"]).version == 4
     assert expense["group_id"] == group_id
@@ -559,7 +551,37 @@ def test_list_does_not_query_once_per_expense(
     assert count_queries() == with_one == 3  # grupo, despesas e partes
 
 
-# Transação e rotas que não existem
+def test_list_reads_a_single_snapshot_of_the_database(
+    client: TestClient, clean_database: Engine, group_id: str, people: list[str]
+) -> None:
+    created = post(client, group_id, body(people[0], split_between_ids=[people[1]])).json()
+    changed = []
+
+    def change_in_between(connection, cursor, statement, *args) -> None:
+        # Logo depois de ler as despesas e antes de ler as partes.
+        if "FROM expenses" not in statement or changed:
+            return
+        changed.append(True)
+        with clean_database.begin() as other:
+            parameters = {"id": created["id"]}
+            other.execute(text("UPDATE expenses SET amount_cents = 5 WHERE id = :id"), parameters)
+            other.execute(
+                text("UPDATE expense_shares SET share_cents = 5 WHERE expense_id = :id"),
+                parameters,
+            )
+
+    event.listen(get_engine(), "after_cursor_execute", change_in_between)
+    try:
+        during = listed(client, group_id)
+    finally:
+        event.remove(get_engine(), "after_cursor_execute", change_in_between)
+
+    assert changed
+    assert during == [created]
+    assert listed(client, group_id)[0]["amount_cents"] == 5
+
+
+# Transação
 
 
 def test_saves_nothing_when_a_share_fails(
@@ -578,15 +600,3 @@ def test_saves_nothing_when_a_share_fails(
     with clean_database.connect() as connection:
         assert connection.scalar(text("SELECT count(*) FROM expenses")) == 0
         assert connection.scalar(text("SELECT count(*) FROM expense_shares")) == 0
-
-
-def test_has_no_edit_or_delete_routes(client: TestClient, group_id: str, people: list[str]) -> None:
-    expense = post(client, group_id, body(people[0])).json()
-
-    for method in ("PUT", "PATCH", "DELETE"):
-        collection = client.request(method, f"/groups/{group_id}/expenses")
-        item = client.request(method, f"/groups/{group_id}/expenses/{expense['id']}")
-
-        assert_error(collection, 405, "method_not_allowed")
-        assert_error(item, 404, "not_found")
-    assert listed(client, group_id) == [expense]
