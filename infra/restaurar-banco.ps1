@@ -4,9 +4,11 @@
 
 .DESCRIPTION
     Por padrão, restaura em um banco NOVO com nome próprio. Não apaga nada.
-    O arquivo é conferido antes de qualquer alteração. Se o banco de destino já existir,
-    o script recusa, a menos que você use -SobrescreverBanco. Só então ele apaga o banco de
-    destino e o recria (ação irreversível). Os outros bancos do container não são tocados.
+    O arquivo é conferido antes de qualquer alteração e a restauração roda primeiro em um
+    banco temporário. Só se ela der certo o temporário recebe o nome de destino. Se o destino
+    já existir, o script recusa, a menos que você use -SobrescreverBanco; só então o banco
+    antigo é substituído (ação irreversível). Se algo falhar, o temporário é apagado.
+    Os outros bancos do container não são tocados.
 
     Rode na raiz do repositório, com o serviço db ligado (docker compose up -d db).
     Para outro projeto Compose, defina COMPOSE_PROJECT_NAME antes de rodar.
@@ -101,37 +103,44 @@ if ($LASTEXITCODE -ne 0 -or (($saida | Out-String).Trim()) -notmatch '^[01]$') {
 }
 $bancoExiste = (($saida | Out-String).Trim() -eq '1')
 
-if ($bancoExiste) {
-    if (-not $SobrescreverBanco) {
-        docker compose exec -T db rm -f $ArquivoTemporario | Out-Null
-        Stop-Restauracao "O banco $BancoDestino já existe. Nada foi alterado. Escolha outro nome com -BancoDestino, ou use -SobrescreverBanco para apagar e recriar esse banco (ação irreversível)."
-    }
-    if ($BancoDestino -eq $BancoPrincipal) {
-        Write-Host "Atenção: $BancoDestino é o banco principal do Rachaí. Os dados atuais dele serão apagados." -ForegroundColor Yellow
-    }
-    Write-Passo "Apagando o banco $BancoDestino (a pedido de -SobrescreverBanco)"
-    if ((Invoke-Psql 'postgres' "DROP DATABASE $BancoDestino WITH (FORCE)") -ne 0) {
-        docker compose exec -T db rm -f $ArquivoTemporario | Out-Null
-        Stop-Restauracao "Não consegui apagar $BancoDestino. Nada novo foi criado."
-    }
-}
-
-# 5. Cria o banco e restaura
-Write-Passo "Criando o banco $BancoDestino"
-if ((Invoke-Psql 'postgres' "CREATE DATABASE $BancoDestino") -ne 0) {
+if ($bancoExiste -and -not $SobrescreverBanco) {
     docker compose exec -T db rm -f $ArquivoTemporario | Out-Null
-    Stop-Restauracao "Não consegui criar o banco $BancoDestino."
+    Stop-Restauracao "O banco $BancoDestino já existe. Nada foi alterado. Escolha outro nome com -BancoDestino, ou use -SobrescreverBanco para substituir esse banco (ação irreversível, feita só depois de a restauração dar certo)."
 }
 
-Write-Passo "Restaurando em $BancoDestino"
-docker compose exec -T db sh -c "pg_restore --no-owner --no-privileges -U $Usuario -d $BancoDestino $ArquivoTemporario > /dev/null"
+# 5. Restaura num banco temporário. O destino só é tocado depois que a restauração deu certo.
+$Temporario = 'rachai_restauracao_tmp_' + (Get-Date -Format 'yyyyMMddHHmmss')
+Write-Passo "Criando o banco temporário $Temporario"
+if ((Invoke-Psql 'postgres' "CREATE DATABASE $Temporario") -ne 0) {
+    docker compose exec -T db rm -f $ArquivoTemporario | Out-Null
+    Stop-Restauracao 'Não consegui criar o banco temporário. Nada foi alterado.'
+}
+
+Write-Passo "Restaurando no banco temporário $Temporario"
+docker compose exec -T db sh -c "pg_restore --no-owner --no-privileges -U $Usuario -d $Temporario $ArquivoTemporario > /dev/null"
 $restaurou = ($LASTEXITCODE -eq 0)
 docker compose exec -T db rm -f $ArquivoTemporario | Out-Null
 if (-not $restaurou) {
-    Stop-Restauracao "O pg_restore falhou em $BancoDestino. O banco pode ter ficado parcial; veja a mensagem acima. Para refazer: rode de novo com -SobrescreverBanco."
+    Invoke-Psql 'postgres' "DROP DATABASE $Temporario WITH (FORCE)" | Out-Null
+    Stop-Restauracao "O pg_restore falhou ao ler o arquivo. Nada foi alterado: o banco temporário foi apagado e $BancoDestino não foi tocado."
 }
 
-# 6. Confere as tabelas do banco restaurado
+# 6. Só agora o destino muda: com -SobrescreverBanco, o banco antigo sai e o temporário vira o destino.
+if ($bancoExiste) {
+    if ($BancoDestino -eq $BancoPrincipal) {
+        Write-Host "Atenção: $BancoDestino é o banco principal do Rachaí. Os dados atuais dele serão substituídos." -ForegroundColor Yellow
+    }
+    Write-Passo "Substituindo $BancoDestino (a pedido de -SobrescreverBanco)"
+    if ((Invoke-Psql 'postgres' "DROP DATABASE $BancoDestino WITH (FORCE)") -ne 0) {
+        Invoke-Psql 'postgres' "DROP DATABASE $Temporario WITH (FORCE)" | Out-Null
+        Stop-Restauracao "Não consegui substituir $BancoDestino. Ele continua como estava; o banco temporário foi apagado."
+    }
+}
+if ((Invoke-Psql 'postgres' "ALTER DATABASE $Temporario RENAME TO $BancoDestino") -ne 0) {
+    Stop-Restauracao "A restauração deu certo em $Temporario, mas não consegui renomear para $BancoDestino. Os dados estão em ${Temporario}: renomeie à mão ou apague esse banco."
+}
+
+# 7. Confere as tabelas do banco restaurado
 $tabelas = docker compose exec -T db psql -v ON_ERROR_STOP=1 -U $Usuario -d $BancoDestino -tA -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
 Write-Host ''
 Write-Host "Restaurado em ${BancoDestino}: $(($tabelas | Out-String).Trim()) tabela(s) no schema public." -ForegroundColor Green

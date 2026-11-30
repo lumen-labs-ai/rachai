@@ -37,6 +37,12 @@ function Write-Passo([string]$Texto) {
     Write-Host "==> $Texto" -ForegroundColor Cyan
 }
 
+# psql direto no container (sem shell). A saída vai para a tela; a função devolve o código.
+function Invoke-Psql([string]$Banco, [string]$Sql) {
+    docker compose exec -T db psql -v ON_ERROR_STOP=1 -U $Usuario -d $Banco -tA -c $Sql | Out-Host
+    return $LASTEXITCODE
+}
+
 # 1. Pré-requisitos
 Write-Passo 'Conferindo o Docker e o serviço db'
 docker info *> $null
@@ -47,6 +53,10 @@ if ($LASTEXITCODE -ne 0) {
 $idDb = (docker compose ps --status running -q db) | Select-Object -First 1
 if (-not $idDb) {
     Stop-Backup 'O serviço db não está rodando. Suba com: docker compose up -d db'
+}
+$Usuario = (docker compose exec -T db printenv POSTGRES_USER | Out-String).Trim()
+if (-not $Usuario) {
+    Stop-Backup 'Não consegui ler POSTGRES_USER do container db.'
 }
 
 # 2. Destino fora do repositório
@@ -69,11 +79,20 @@ if ($LASTEXITCODE -ne 0) {
     Stop-Backup 'O pg_dump falhou. O banco não foi alterado. Veja a mensagem acima.'
 }
 
-# 4. Confere que o arquivo pode ser lido antes de trazê-lo
-docker compose exec -T db sh -c "pg_restore --list $ArquivoTemporario > /dev/null"
-if ($LASTEXITCODE -ne 0) {
+# 4. Confere o backup restaurando-o de verdade num banco temporário (não só o índice).
+#    Se falhar, o arquivo não é salvo. O banco temporário é apagado em qualquer caso.
+$Verificacao = 'rachai_verificacao_backup_' + (Get-Date -Format 'yyyyMMddHHmmss')
+Write-Passo "Conferindo o backup com uma restauração de teste ($Verificacao)"
+if ((Invoke-Psql 'postgres' "CREATE DATABASE $Verificacao") -ne 0) {
     docker compose exec -T db rm -f $ArquivoTemporario | Out-Null
-    Stop-Backup 'O arquivo gerado não passou na conferência do pg_restore --list. Nada foi salvo.'
+    Stop-Backup 'Não consegui criar o banco de verificação. Nada foi salvo.'
+}
+docker compose exec -T db sh -c "pg_restore --no-owner --no-privileges -U $Usuario -d $Verificacao $ArquivoTemporario > /dev/null"
+$leu = ($LASTEXITCODE -eq 0)
+Invoke-Psql 'postgres' "DROP DATABASE $Verificacao WITH (FORCE)" | Out-Null
+if (-not $leu) {
+    docker compose exec -T db rm -f $ArquivoTemporario | Out-Null
+    Stop-Backup 'A restauração de teste falhou: o backup gerado está incompleto ou corrompido. Nada foi salvo.'
 }
 
 # 5. Copia para o computador e confere o tamanho

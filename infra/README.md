@@ -197,7 +197,10 @@ powershell -ExecutionPolicy Bypass -File .\infra\backup-banco.ps1
 
 - Gera um arquivo `rachai-AAAAMMDD-HHMMSS.dump` em `%USERPROFILE%\rachai-backups` (padrão).
   Para outra pasta: `-Dir <caminho>`.
-- Não altera o banco. Confere se o arquivo pode ser lido antes de salvar.
+- Não altera o banco. Antes de salvar, restaura o backup inteiro num banco temporário de
+  verificação e apaga esse banco. A conferência só do índice (`pg_restore --list`) não basta:
+  ela não lê os dados, e um arquivo com dano no fim pode passar por ela. Se a restauração de
+  teste falhar, nada é salvo.
 - Nunca sobrescreve arquivo existente. Se a pasta estiver dentro do repositório, recusa.
 - Se o `db` estiver parado, recusa e diz como subir.
 
@@ -211,8 +214,10 @@ powershell -ExecutionPolicy Bypass -File .\infra\restaurar-banco.ps1 -Arquivo <a
 - Para outro nome: `-BancoDestino <nome>` (letras minúsculas, números e `_`).
 - Se o banco de destino já existir, recusa. Só com `-SobrescreverBanco` ele é apagado e
   recriado. Essa ação é **irreversível**; o script avisa quando o destino é o banco principal.
-- O arquivo é conferido antes de qualquer alteração: um arquivo corrompido não cria banco
-  nem apaga nada.
+- A restauração roda primeiro em um banco temporário (`rachai_restauracao_tmp_<data>`). Só
+  se ela der certo, o temporário recebe o nome de destino. Um arquivo corrompido, ou uma
+  falha no meio, apaga o temporário e não toca no destino, mesmo com `-SobrescreverBanco`.
+- Com `-SobrescreverBanco`, o banco antigo só sai depois da restauração dar certo.
 - Para a API usar o banco restaurado, troque `POSTGRES_DB` no `.env` e recrie o serviço.
 
 Para o projeto Compose de outra pasta ou de teste, defina `COMPOSE_PROJECT_NAME` antes de
