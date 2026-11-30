@@ -6,29 +6,42 @@ aqui antes da implementação.
 | Rota | Situação |
 | --- | --- |
 | `GET /health` | implementada |
-| [`POST /groups`](#post-groups) | implementada |
-| [`GET /groups`](#get-groups) | implementada |
-| [`POST /groups/{group_id}/participants`](#post-groupsgroup_idparticipants) | implementada |
-| [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants) | implementada |
-| [`POST /groups/{group_id}/expenses`](#post-groupsgroup_idexpenses) | implementada |
-| [`GET /groups/{group_id}/expenses`](#get-groupsgroup_idexpenses) | implementada |
-| [`PUT /groups/{group_id}/expenses/{expense_id}`](#put-groupsgroup_idexpensesexpense_id) | implementada |
-| [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | implementada |
-| [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | implementada |
-| [`POST /auth/register`](#post-authregister) | implementada |
-| [`POST /auth/login`](#post-authlogin) | implementada |
+| [`POST /auth/register`](#post-authregister) | implementada; **muda** na Sprint 5 |
+| [`POST /auth/login`](#post-authlogin) | implementada; **muda** na Sprint 5 |
 | [`POST /auth/logout`](#post-authlogout) | implementada |
-| [`GET /auth/me`](#get-authme) | implementada |
-| [`GET /groups/{group_id}/members`](#get-groupsgroup_idmembers) | implementada |
-| [`POST /groups/{group_id}/members`](#post-groupsgroup_idmembers) | implementada |
-| [`DELETE /groups/{group_id}/members/{user_id}`](#delete-groupsgroup_idmembersuser_id) | implementada |
+| [`GET /auth/me`](#get-authme) | implementada; **muda** na Sprint 5 |
+| [`POST /auth/password`](#post-authpassword) | contrato, ainda não implementada |
+| [`POST /auth/recover`](#post-authrecover) | contrato, ainda não implementada |
+| [`POST /auth/recovery-code`](#post-authrecovery-code) | contrato, ainda não implementada |
+| [`POST /auth/migrate`](#post-authmigrate) | contrato, ainda não implementada |
+| [`POST /groups`](#post-groups) | implementada; **muda** na Sprint 5 |
+| [`GET /groups`](#get-groups) | implementada; **muda** na Sprint 5 |
 | [`PUT /groups/{group_id}`](#put-groupsgroup_id) | implementada |
 | [`DELETE /groups/{group_id}`](#delete-groupsgroup_id) | implementada |
+| [`GET /groups/{group_id}/invites`](#get-groupsgroup_idinvites) | contrato, ainda não implementada |
+| [`POST /groups/{group_id}/invites`](#post-groupsgroup_idinvites) | contrato, ainda não implementada |
+| [`DELETE /groups/{group_id}/invites/{invite_id}`](#delete-groupsgroup_idinvitesinvite_id) | contrato, ainda não implementada |
+| [`POST /invites/preview`](#post-invitespreview) | contrato, ainda não implementada |
+| [`POST /invites/accept`](#post-invitesaccept) | contrato, ainda não implementada |
+| [`GET /claims`](#get-claims) | contrato, ainda não implementada |
+| [`POST /claims/{group_id}`](#post-claimsgroup_id) | contrato, ainda não implementada |
+| [`GET /groups/{group_id}/participants`](#get-groupsgroup_idparticipants) | implementada; **muda** na Sprint 5 |
 | [`PUT /groups/{group_id}/participants/{participant_id}`](#put-groupsgroup_idparticipantsparticipant_id) | implementada |
-| [`DELETE /groups/{group_id}/participants/{participant_id}`](#delete-groupsgroup_idparticipantsparticipant_id) | implementada |
+| [`DELETE /groups/{group_id}/participants/{participant_id}`](#delete-groupsgroup_idparticipantsparticipant_id) | implementada; **muda** na Sprint 5 |
+| [`POST /groups/{group_id}/expenses`](#post-groupsgroup_idexpenses) | implementada; **muda** na Sprint 5 |
+| [`GET /groups/{group_id}/expenses`](#get-groupsgroup_idexpenses) | implementada |
+| [`PUT /groups/{group_id}/expenses/{expense_id}`](#put-groupsgroup_idexpensesexpense_id) | implementada; **muda** na Sprint 5 |
+| [`DELETE /groups/{group_id}/expenses/{expense_id}`](#delete-groupsgroup_idexpensesexpense_id) | implementada |
+| [`GET /groups/{group_id}/balances`](#get-groupsgroup_idbalances) | implementada |
 | [`GET /groups/{group_id}/payments`](#get-groupsgroup_idpayments) | implementada |
 | [`POST /groups/{group_id}/payments`](#post-groupsgroup_idpayments) | implementada |
 | [`POST /groups/{group_id}/payments/{payment_id}/cancel`](#post-groupsgroup_idpaymentspayment_idcancel) | implementada |
+
+**Sprint 5.** Este contrato já descreve o resultado da sprint: login por telefone, entrada
+em grupo só por convite e participante ligado à conta. Enquanto uma rota marcada não for
+implementada, ela segue o contrato anterior, que está no histórico do Git. Saem, quando a
+sprint for implementada, `POST /groups/{group_id}/participants` e as três rotas
+`/groups/{group_id}/members`: passam a responder como rota ou método inexistente.
 
 ## Convenções
 
@@ -51,46 +64,87 @@ aqui antes da implementação.
 
 ## Autenticação
 
-E-mail e senha, com sessão em cookie, sem serviço externo
-([ADR 0008](adr/0008-autenticacao-com-sessao.md)). Não há confirmação de e-mail, troca
-nem recuperação de senha: quem esquece a senha perde o acesso à conta. Continua valendo o
-uso somente local, com contas e dados fictícios.
+Telefone e senha, com sessão em cookie, sem serviço externo e sem custo
+([ADR 0014](adr/0014-telefone-como-identificador.md) e
+[ADR 0015](adr/0015-senhas-e-recuperacao.md)). Continua valendo o uso somente local, com
+contas e dados fictícios.
 
 Sem sessão, só respondem `GET /health`, a documentação em `/docs`,
-`POST /auth/register`, `POST /auth/login` e `POST /auth/logout`. Todas as outras rotas
-respondem `401` (`not_authenticated`).
+`POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/recover`,
+`POST /auth/migrate` e `POST /invites/preview`. Todas as outras rotas respondem `401`
+(`not_authenticated`).
 
 ### Contas
 
-| Campo | Regras no cadastro |
+| Campo | Regras |
 | --- | --- |
-| `email` | texto; sem os espaços das pontas e em minúsculas; só ASCII, até 254 caracteres, no formato `^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$`; único |
-| `password` | texto de **5** a **128** caracteres (code points), depois de normalizado em Unicode NFC |
+| `name` | [regras para nomes](#regras-para-nomes), até **50** |
+| `phone` | texto no formato E.164: `+` e de 8 a 15 dígitos, sem zero logo após o `+`; único |
+| `password` | [regras de senha](#senha) |
 
-- A senha não é aparada, aceita espaços e qualquer caractere visível, e não tem regra de
-  composição. Só espaços é `required`; caractere de controle ou surrogate é
-  `invalid_characters`.
+#### Telefone
+
+A API tira os espaços, hífens, pontos e parênteses e exige
+`^\+[1-9][0-9]{7,14}$`. Não completa código de país nem confere se o número existe. A tela
+ajuda: com 10 ou 11 dígitos sem `+`, acrescenta `+55`. Os exemplos usam o DDD `00`, que não
+existe.
+
+| `phone` enviado | Resultado |
+| --- | --- |
+| `"+5500900000001"` | aceito |
+| `"+55 (00) 90000-0001"` | aceito como `+5500900000001` |
+| `"00900000001"` (sem `+`) | `400`, `invalid_format` |
+| `"+05500900000001"` | `400`, `invalid_format` |
+| `"+55 00 abc"` | `400`, `invalid_format` |
+
+**O telefone não é verificado**: não há SMS nem outro envio. Abrir um convite e aceitá-lo
+registra que o número foi confirmado pelo convite, mas **isso não prova a posse do
+número**. Não há troca de telefone.
+
+#### Senha
+
+- De **8** a **128** caracteres (code points), depois de normalizada em Unicode NFC.
+- Sem regra de composição. Não é aparada e aceita espaços. Só espaços é `required`;
+  caractere de controle ou surrogate é `invalid_characters`.
+- Recusada (`common_password`) se estiver na lista local de senhas comuns, comparando sem
+  diferenciar maiúsculas (`casefold`), ou se for o próprio telefone, com ou sem `+` e com
+  ou sem o código `55`.
+- Vale no cadastro, na troca, na recuperação e na atualização de conta antiga. O login só
+  limita o tamanho.
 - Guardada somente como hash Argon2id. A API nunca devolve nem registra a senha.
-- O mínimo de **5** é uma decisão do dono do projeto para o uso local
-  ([ADR 0012](adr/0012-tamanho-minimo-da-senha.md)) e **precisa ser revisto antes de
-  publicar**: o
-  [NIST SP 800-63B, seção 3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators),
-  pede 15 para senha usada como único fator. A mesma seção também exige recusar senhas
-  comuns ou vazadas, por uma lista de bloqueio, o que o Rachaí **ainda não faz**.
-- No login e na adição de membro, o e-mail passa pela mesma limpeza (espaços e
-  minúsculas).
+- A lista e a origem estão no [ADR 0015](adr/0015-senhas-e-recuperacao.md). Ela não é
+  consultada em serviço externo.
+- O NIST pede ao menos 15 caracteres para senha usada como único fator
+  ([SP 800-63B, 3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators)). O
+  mínimo de 8 é decisão do dono do projeto e **precisa ser revisto antes de publicar**.
 
-| Enviado | No cadastro |
+| Senha, no cadastro | Resultado |
 | --- | --- |
-| `"email": "  Ana@Exemplo.com "` | aceito como `ana@exemplo.com` |
-| `"email": "ana@exemplo"` ou `"joão@exemplo.com"` | `400`, `invalid_format` |
-| senha com 4 caracteres | `400`, `too_short` |
-| senha com 5 ou com 128 | aceita |
-| senha com 129 | `400`, `too_long` |
+| 7 caracteres | `400`, `too_short` |
+| `12345678` ou `PASSWORD` | `400`, `common_password` |
+| o próprio telefone, com ou sem `+55` | `400`, `common_password` |
+| 8 caracteres fora da lista | aceita |
+| 129 caracteres | `400`, `too_long` |
+
+### Código de recuperação
+
+Sem envio de mensagens, quem esquece a senha usa um código guardado no cadastro.
+
+- 20 caracteres aleatórios do alfabeto `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (cerca de 100
+  bits), mostrados como `XXXXX-XXXXX-XXXXX-XXXXX`.
+- Na entrada, a API ignora espaços e hífens, aceita minúsculas e lê `I` e `L` como `1` e
+  `O` como `0`.
+- No banco fica só o SHA-256. O código é **mostrado uma única vez**.
+- **Uso único:** recuperar a senha gera um código novo e invalida o anterior. Duas
+  tentativas simultâneas com o mesmo código: só uma vale.
+- Quem está logado pode gerar outro, informando a senha.
+- **Quem perde a senha e o código perde a conta.** Grupo cujo líder perdeu a conta fica sem
+  quem convide ou remova.
 
 ### Sessão
 
-O cadastro e o login criam uma sessão e respondem com o cookie:
+O cadastro, o login, a recuperação e a atualização de conta antiga criam uma sessão e
+respondem com o cookie:
 
 ```text
 Set-Cookie: rachai_session=<token>; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800; Secure
@@ -103,7 +157,10 @@ Set-Cookie: rachai_session=<token>; HttpOnly; SameSite=Lax; Path=/; Max-Age=6048
 - Sem `Domain`: o cookie vale para o endereço que o criou.
 - Cada login cria uma sessão nova e encerra a que veio no pedido. Uma conta pode ter
   sessões em vários aparelhos. Sair encerra só a sessão atual, no servidor.
-- Cookie ausente, desconhecido, encerrado ou vencido: `401` (`not_authenticated`).
+- **Trocar a senha ou recuperá-la encerra todas as sessões da conta** e abre uma nova para
+  quem fez o pedido.
+- Cookie ausente, desconhecido, encerrado ou vencido, ou sessão de conta ainda sem telefone:
+  `401` (`not_authenticated`).
 
 A tela e a API precisam ser abertas pelo **mesmo nome de máquina**: `localhost` com
 `localhost`, ou o mesmo IP com o mesmo IP. Se misturar (por exemplo, a tela em
@@ -136,15 +193,20 @@ continuam exigindo `Content-Type: application/json`.
 
 | Ação | Contagem por | Limite |
 | --- | --- | --- |
-| login que falha | e-mail e IP juntos | 5 em 15 minutos |
-| login que falha | IP | 50 em 15 minutos |
+| login que falha | telefone e IP juntos | 5 em 15 minutos |
+| login ou atualização de conta que falha | IP | 50 em 15 minutos |
+| atualização de conta antiga que falha | e-mail e IP juntos | 5 em 15 minutos |
 | cadastro (toda tentativa com formato válido) | IP | 20 em 1 hora |
-| adicionar membro (toda tentativa do dono) | conta | 30 em 1 hora |
+| recuperação que falha | telefone e IP juntos | 5 em 15 minutos |
+| recuperação (toda tentativa com formato válido) | IP | 20 em 1 hora |
+| senha atual errada, na troca ou ao gerar código | conta | 5 em 15 minutos |
+| criar convite (toda tentativa do líder) | conta | 30 em 1 hora |
+| ver ou aceitar convite inválido | IP | 30 em 15 minutos |
 
-- Acima do limite: `429` (`too_many_attempts`), com `Retry-After` em segundos. No login, a
-  senha nem é conferida, mesmo que esteja certa.
-- A janela é móvel. Um login correto zera a contagem daquele e-mail e IP. Tentativas
-  recusadas com `429` não contam.
+- Acima do limite: `429` (`too_many_attempts`), com `Retry-After` em segundos. A senha ou o
+  código nem são conferidos, mesmo que estejam certos.
+- A janela é móvel. Um acerto zera a contagem daquele par. Tentativas recusadas com `429`
+  não contam.
 - Tentativas simultâneas não passam do limite.
 - A contagem fica na memória da API e zera quando ela reinicia.
 - O IP é o da conexão; `X-Forwarded-For` é ignorado. No Docker Desktop, aparelhos
@@ -162,21 +224,27 @@ continuam exigindo `Content-Type: application/json`.
 
 ### O que a API revela
 
-- Login: e-mail inexistente e senha errada têm a mesma resposta, e a API faz o cálculo do
-  hash nos dois casos, para o tempo não entregar a diferença.
-- Cadastro (`email_taken`) e adição de membro (`user_not_found`) mostram se um e-mail tem
-  conta. É inevitável sem envio de e-mail; o limite de tentativas reduz a varredura.
-- Sem confirmação de e-mail, **qualquer pessoa pode criar a conta de um e-mail que não é
-  dela**. O dono deve combinar com a pessoa antes de adicioná-la.
-- Logs não registram senha, token, cookie nem e-mail.
+- Login e recuperação: telefone sem conta, senha errada e código errado respondem igual, e a
+  API faz o mesmo cálculo nos casos, para o tempo não entregar a diferença.
+- Cadastro e atualização de conta (`phone_taken`) mostram se um telefone tem conta. É
+  inevitável sem envio de mensagem; o limite reduz a varredura.
+- Criar convite **não** revela se o telefone tem conta.
+- Quem tem o link do convite vê o nome do grupo, de quem convidou e o nome escolhido para a
+  pessoa, mas não o telefone.
+- O telefone aparece só para a própria conta e, nos convites pendentes, para o líder. A
+  lista de participantes não o traz.
+- Sem verificação, **alguém pode criar conta com o número de outra pessoa**. Para usar um
+  convite alheio, precisaria do link e do número, antes de o dono do número se cadastrar.
+- Logs não registram telefone, senha, código, convite, token nem cookie. Telefone e token
+  só viajam no corpo, nunca no caminho ou na consulta de uma rota.
 
 ### Modo celular
 
 No modo celular o acesso é por **HTTP, sem criptografia**: senha e cookie trafegam
 legíveis pela rede, e quem estiver nela pode capturá-los e usar a conta. Recomendação: usar
 só em rede doméstica de confiança, **somente com contas e dados fictícios**, com senha que
-não é usada em nenhum outro lugar, e desligar depois do teste. Uso real exige HTTPS, que
-terá um ADR próprio.
+não é usada em nenhum outro lugar, e desligar depois do teste. Uso real exige HTTPS: veja o
+[plano](plano-https-e-copias.md).
 
 O `docker-compose.yml` passa a definir, com o login, `SESSION_COOKIE_SECURE=false`, porque
 o ambiente local é HTTP, e o modo celular, aplicado por cima dele, **herda esse valor**. Com `Secure`, o
@@ -185,54 +253,136 @@ funcionaria. Fora desse ambiente local, vale o padrão, com `Secure`.
 
 ### Na tela
 
-- Envie as requisições com `credentials: 'include'`. Não guarde senha nem token no
-  `localStorage`, no `sessionStorage` ou em outro lugar.
+- Envie as requisições com `credentials: 'include'`. Não guarde senha, código, convite nem
+  token no `localStorage`, no `sessionStorage` ou em outro lugar.
 - Ao abrir, consulte `GET /auth/me`. Em qualquer `401` `not_authenticated`, vá para a tela
   de entrar e, depois, volte para a tela pedida.
 - Ao entrar e ao sair, **limpe os dados em cache**, para uma conta não ver os da outra.
-- Campos com `autocomplete` (`email`, `current-password`, `new-password`) e que aceitam
-  colar, para funcionar com gerenciador de senhas.
+- Campo de telefone com `type="tel"` e `autocomplete="tel"`; senhas com
+  `autocomplete` `current-password` ou `new-password`, aceitando colar.
+- O código de recuperação aparece uma vez, com opção de copiar ou selecionar, e a tela só
+  segue depois de a pessoa marcar que guardou.
+- A tela de entrar oferece "Esqueci a senha" e "Eu tinha conta com e-mail".
+
+## Participantes e convites
+
+Participante e membro são a **mesma pessoa**
+([ADR 0013](adr/0013-participante-e-membro-por-convite.md)). Quem cria o grupo é o
+**líder** (`owner` na API) e já é participante. Os demais só entram aceitando um convite
+dele, e **só então aparecem no grupo e podem entrar em despesas**.
+
+### Situação do participante
+
+| `has_account` | `active` | Quem é | Pode |
+| --- | --- | --- | --- |
+| `true` | `true` | está no grupo | tudo que o papel permite |
+| `true` | `false` | saiu ou foi removido, mas tem histórico | nada: sem acesso |
+| `false` | `false` | cadastrado antes desta mudança, sem conta | ser convidado |
+
+Participante inativo continua nas despesas, pagamentos, saldos e transferências em que já
+está, e **pode quitar dívida por pagamento**. Não entra em despesa nova.
+
+### Convite
+
+- O líder informa o nome e o telefone. A API devolve um `token` **uma única vez**; no banco
+  fica só o SHA-256.
+- Vale **7 dias**, serve **uma vez** e só para a conta **com aquele telefone**.
+- Um convite novo para o mesmo grupo e telefone revoga o anterior. O líder pode revogar.
+  Excluir o grupo invalida os convites.
+- Com `participant_id`, o convite é para um participante sem conta: ao aceitar, a conta
+  assume aquele participante, **com todo o histórico**.
+- Quem já esteve no grupo e aceita um novo convite volta a ser o **mesmo participante**,
+  mesmo que o convite cite outro `participant_id`.
+- Inválido, vencido, usado ou revogado respondem igual: `404` (`invite_not_found`).
+
+### Enviar o convite
+
+A API não envia nada. A tela monta o link `<endereço da tela>/convite#<token>` e oferece:
+
+- **Abrir no WhatsApp:** `https://wa.me/<telefone sem +>?text=<mensagem com o link>`. É de
+  graça e quem envia é o líder, pelo próprio aplicativo. O texto passa pelo endereço do
+  WhatsApp.
+- **Copiar mensagem**, ou o texto selecionável quando o navegador não permite copiar (em
+  HTTP fora de `localhost`).
+
+A mensagem é: "Oi, {nome}! Estou dividindo contas no Rachaí. Entra no grupo {grupo} por
+este link: {link}".
+
+O token vai depois do `#`, que o navegador não envia ao servidor. A tela o guarda só na
+memória ou no próprio endereço enquanto a pessoa entra ou se cadastra, e o manda no corpo.
+
+**O link só abre para quem alcança o computador que roda o Rachaí.** Aberta em `localhost`,
+a tela deve avisar que o link não vai funcionar em outro aparelho. Veja o
+[plano de HTTPS](plano-https-e-copias.md).
+
+### Remover ou sair
+
+O líder remove qualquer participante, menos a si mesmo. Cada pessoa pode sair. O líder não
+sai (`409`, `owner_cannot_leave`).
+
+| Situação do participante | O que acontece |
+| --- | --- |
+| nunca usado em despesa ou pagamento | é apagado |
+| pagou, está em uma divisão (mesmo com parte `0`) ou em um pagamento (mesmo desfeito) | fica inativo: perde o acesso; histórico e saldo continuam |
+
+A API responde `204` quando apaga e `200`, com o [participante](#participant) já inativo,
+quando o histórico o mantém. Pode ser removido com saldo diferente de zero: a tela mostra o
+saldo e pede confirmação. Se há despesa ou pagamento, avisa: "Este participante tem
+despesas ou pagamentos. Ele sai do grupo, mas o histórico fica."
+Convites pendentes ligados a ele são revogados.
 
 ## Acesso aos grupos
 
-Quem cria o grupo é o **dono**. O dono adiciona, pelo e-mail, contas já cadastradas, que
-passam a ser **membros** ([ADR 0009](adr/0009-acesso-por-grupo.md)). Cada grupo tem no
-máximo um dono. Membro (uma conta) e participante (um nome na divisão) são coisas
-separadas: adicionar um membro não cria participante.
+O acesso é do **participante ativo** ligado à conta.
 
-| Ação no grupo | Membro | Dono |
+| Ação no grupo | Participante | Líder |
 | --- | --- | --- |
-| ver grupo, participantes, despesas, saldos e membros | sim | sim |
-| adicionar participante | sim | sim |
+| ver grupo, participantes, despesas, saldos e pagamentos | sim | sim |
 | lançar, editar e excluir despesa | sim | sim |
-| adicionar e remover membro | não | sim |
-| sair do grupo | sim | não |
 | registrar e desfazer pagamento | sim | sim |
+| sair do grupo | sim | não |
+| convidar, ver e revogar convites | não | sim |
+| renomear e remover outros participantes | não | sim |
 | renomear e excluir o grupo | não | sim |
-| editar e excluir participante | não | sim |
 
-- `GET /groups` traz só os grupos em que a conta é dona ou membro.
+- `GET /groups` traz só os grupos em que a conta é participante ativo.
 - Grupo que não existe e grupo sem acesso respondem igual: `404` (`group_not_found`). Isso
   vale para todas as rotas abaixo de `/groups/{group_id}`.
-- Ação só do dono pedida por um membro: `403` (`owner_required`).
-- Remover um membro tira o acesso na requisição seguinte. Participantes e despesas não
-  mudam.
+- Ação só do líder pedida por outra pessoa: `403` (`owner_required`).
+- Remover alguém tira o acesso na requisição seguinte. Há no máximo um líder por grupo e não
+  há transferência.
 
-### Grupos anteriores ao login
+## Contas e grupos anteriores
 
-Os grupos criados antes do login ficam **sem dono e sem membros**: nada é apagado, mas
-ninguém os vê. Quem administra o computador pode atribuí-los a uma conta já cadastrada:
+Nada é apagado na mudança ([ADR 0016](adr/0016-migracao-sem-apagar-dados.md)).
+
+- **Conta criada com e-mail:** precisa ser atualizada uma vez, em
+  [`POST /auth/migrate`](#post-authmigrate), informando nome, telefone e uma senha nova. Até
+  lá não há sessão. Depois, entra só por telefone.
+- **Líder antigo:** vê os grupos pendentes em [`GET /claims`](#get-claims) e escolhe quem é
+  na lista de participantes, ou entra como participante novo. Só então o grupo volta a
+  aparecer.
+- **Membros antigos:** são convidados de novo pelo líder, de preferência com o
+  `participant_id` que corresponde a cada um.
+- **Participantes sem conta:** continuam com o histórico, inativos, até aceitarem um
+  convite.
+
+### Grupos sem dono
+
+Grupos criados antes do login continuam invisíveis até alguém os atribuir:
 
 ```bash
-docker compose exec api python -m app.assign_groups --email conta@exemplo.com
+docker compose exec api python -m app.assign_groups --phone +5500900000001
 ```
 
-O comando torna a conta dona de **todos** os grupos sem dono (ou de um só, com
-`--group-id`), mostra quantos mudaram e não altera grupo que já tem dono. Repetir não muda
-nada. E-mail sem conta: termina com erro, sem alterar. O comando não apaga nada.
+O comando registra a conta como líder pendente de **todos** os grupos sem líder (ou de um
+só, com `--group-id`); a pessoa conclui em `GET /claims`. Não altera grupo que já tem
+líder, não apaga nada e, repetido, não muda nada. Telefone sem conta termina com erro. Duas
+execuções ao mesmo tempo: uma conclui e a outra termina com uma mensagem clara, sem
+alterar.
 
-Ele é **executado somente à mão**: migração, subida do Compose, script ou CI nunca o chamam.
-Ninguém o executa sobre os dados do dono do projeto sem a aprovação dele. Testes do comando
+Ele é **executado somente à mão**: migração, subida do Compose, script ou CI nunca o
+chamam. Ninguém o executa sobre os dados do dono do projeto sem a aprovação dele. Testes
 usam um projeto próprio, com dados fictícios.
 
 ## Formato de erros
@@ -266,23 +416,24 @@ Todo erro tratado pela API tem este corpo:
 | --- | --- | --- |
 | `400` | `validation_error` | requisição inválida |
 | `401` | `not_authenticated` | falta uma [sessão](#sessão) válida |
-| `401` | `invalid_credentials` | e-mail ou senha errados no login |
+| `401` | `invalid_credentials` | telefone, e-mail, senha ou código de recuperação errados |
 | `403` | `origin_not_allowed` | [origem](#origem-das-requisições) não aceita |
-| `403` | `owner_required` | só o dono do grupo pode fazer |
+| `403` | `owner_required` | só o líder do grupo pode fazer |
+| `403` | `invite_phone_mismatch` | o convite é para outro telefone |
 | `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
-| `404` | `user_not_found` | não há conta com o e-mail informado |
-| `404` | `member_not_found` | a conta não é membro do grupo |
+| `404` | `invite_not_found` | convite inválido, vencido, usado ou revogado |
+| `404` | `claim_not_found` | a conta não tem esse grupo pendente |
 | `404` | `expense_not_found` | a despesa não existe no grupo |
 | `404` | `participant_not_found` | o participante não existe no grupo |
 | `404` | `payment_not_found` | o pagamento não existe no grupo |
 | `404` | `not_found` | a rota não existe |
 | `405` | `method_not_allowed` | método não aceito na rota |
 | `409` | `participant_name_taken` | já há participante com esse nome no grupo |
-| `409` | `email_taken` | já há conta com o e-mail |
-| `409` | `already_member` | a conta já é dona ou membro do grupo |
-| `409` | `owner_cannot_leave` | o dono não pode sair nem ser removido |
+| `409` | `phone_taken` | já há conta com o telefone |
+| `409` | `already_participant` | a conta já participa do grupo |
+| `409` | `participant_has_account` | o participante já está ligado a uma conta |
+| `409` | `owner_cannot_leave` | o líder não pode sair nem ser removido |
 | `409` | `expense_changed` | a despesa mudou depois da `version` enviada |
-| `409` | `participant_in_use` | o participante está em despesa ou pagamento |
 | `409` | `payment_exceeds_balance` | o pagamento passa do que está em aberto |
 | `413` | `payload_too_large` | [corpo grande demais](#limites-de-tamanho) |
 | `429` | `too_many_attempts` | [limite de tentativas](#limite-de-tentativas) |
@@ -295,7 +446,7 @@ mensagem genérica e permite tentar de novo.
 
 ### Erros de campo (`400`)
 
-`field` é o nome do campo do corpo ou do parâmetro (`group_id`, `expense_id`, `user_id`,
+`field` é o nome do campo do corpo ou do parâmetro (`group_id`, `expense_id`, `invite_id`,
 `participant_id`, `payment_id`, `version`), ou `body` quando o problema é o corpo inteiro. Vem no máximo um erro por
 campo; em uma lista, o `field` é o nome da lista, sem posição.
 
@@ -308,24 +459,29 @@ campo; em uma lista, o `field` é o nome da lista, sem posição.
 | `too_short` | abaixo do mínimo de caracteres |
 | `unknown_field` | campo que a rota não aceita |
 | `invalid_json` | corpo que não é JSON válido |
-| `invalid_format` | identificador que não é um UUID, ou e-mail fora do formato |
+| `invalid_format` | identificador que não é um UUID, ou telefone ou e-mail fora do formato |
 | `out_of_range` | número fora dos limites |
 | `duplicate` | item repetido em uma lista |
 | `not_in_group` | participante que não existe no grupo |
 | `same_participant` | quem paga e quem recebe são a mesma pessoa |
+| `inactive_participant` | participante inativo em despesa |
+| `common_password` | senha comum ou igual ao telefone |
+| `same_password` | a senha nova é igual à atual |
 
 Ordem de verificação da requisição:
 
 1. tamanho do corpo (`413`);
 2. origem, nas requisições que mudam dados (`403`);
 3. sessão, nas rotas que a exigem (`401`);
-4. formato dos campos e parâmetros (`400`);
-5. limite de tentativas, no cadastro e no login (`429`);
+4. formato dos campos e parâmetros, inclusive as regras de senha (`400`);
+5. limite de tentativas, nas rotas de conta e de ver ou aceitar convite (`429`);
 6. o grupo existe e a conta tem acesso (`404`);
 7. papel da conta no grupo (`403`);
-8. limite de tentativas, na adição de membro (`429`);
-9. o item citado existe: despesa, participante, pagamento, membro ou conta (`404`);
-10. participantes citados no corpo pertencem ao grupo (`400`, `not_in_group`);
+8. limite de tentativas, ao criar convite (`429`);
+9. o item citado existe: despesa, participante, pagamento, convite ou grupo pendente
+   (`404`);
+10. participantes citados no corpo pertencem ao grupo (`400`, `not_in_group`) e, em
+    despesa, podem ser usados (`400`, `inactive_participant`);
 11. conflito (`409`).
 
 Um corpo que não é JSON pode responder `400` antes da conferência de sessão.
@@ -372,7 +528,7 @@ mesma mensagem do limite do campo. É o passo 2 das
 
 ## Regras para nomes
 
-Valem para o `name` de grupo e de participante. A API aplica nesta ordem:
+Valem para o `name` de grupo, participante, conta e convite. A API aplica nesta ordem:
 
 1. O valor precisa ser texto (`invalid_type`).
 2. Confere o limite do [texto bruto](#texto-bruto) (`too_long`).
@@ -385,7 +541,7 @@ Valem para o `name` de grupo e de participante. A API aplica nesta ordem:
 7. Exige ao menos uma letra, número, pontuação ou símbolo, categorias `L`, `N`, `P` ou
    `S` (`invalid_characters`).
 8. Confere o limite, contado em caracteres Unicode (code points): **80** para grupo e
-   **50** para participante (`too_long`).
+   **50** para participante, conta e convite (`too_long`).
 
 O nome é salvo e devolvido já normalizado. Na tela, conte com `[...name].length`, porque
 `name.length` e `maxLength` contam um emoji como 2 ou mais.
@@ -480,15 +636,18 @@ R$ 1.000.000,00).
 
 ### Quem pagou
 
-`paid_by_id` é o `id` de um participante do grupo. Quem pagou não precisa estar na
-divisão.
+`paid_by_id` é o `id` de um participante **ativo** do grupo. Quem pagou não precisa estar
+na divisão.
 
 ### Entre quem dividir
 
 `split_between_ids` é opcional:
 
-- **ausente:** todos os participantes que o grupo tem no momento;
-- **presente:** de 1 a 500 `id`s de participantes do grupo, sem repetição.
+- **ausente:** todos os participantes **ativos** que o grupo tem no momento;
+- **presente:** de 1 a 500 `id`s de participantes ativos do grupo, sem repetição.
+
+Participante inativo em `paid_by_id` ou na lista: `400`, `inactive_participant`, depois de
+`not_in_group`. A [edição](#edição) mantém quem já estava na despesa.
 
 `null` e `[]` são erro (`required`), para ninguém dividir com todos por engano. O limite de
 500 vale para a lista enviada, não para o tamanho do grupo. A API confere nesta ordem e
@@ -500,7 +659,8 @@ devolve só o primeiro erro do campo:
 4. item a item, na ordem enviada: é um texto (`invalid_type`) com um UUID
    (`invalid_format`);
 5. não há repetidos, comparando os UUIDs sem diferenciar maiúsculas (`duplicate`);
-6. depois de confirmado o grupo, todos pertencem a ele (`not_in_group`).
+6. depois de confirmado o grupo, todos pertencem a ele (`not_in_group`);
+7. todos podem ser usados (`inactive_participant`).
 
 ### Divisão
 
@@ -554,6 +714,10 @@ regras da criação. `split_between_ids` é opcional e, **diferente da criação
 - **presente:** substitui a divisão, com as regras de
   [entre quem dividir](#entre-quem-dividir); `null` e `[]` são erro (`required`).
 
+Quem já era pagador ou estava na divisão pode continuar, mesmo inativo. Colocar um inativo
+que não estava naquele lugar é `400` (`inactive_participant`): o pagador só pode continuar
+o mesmo, e a divisão só aceita inativos que já estavam nela.
+
 As partes são sempre recalculadas pela regra de [divisão](#divisão), com o novo total.
 Quem entrou no grupo depois da despesa pode passar a pagar ou a dividir, mas só se a
 requisição citar essa pessoa. `id`, `group_id` e `created_at` não mudam, e a despesa fica
@@ -592,42 +756,31 @@ confirmação antes.
 
 ## Editar e excluir grupos e participantes
 
-Somente o [dono](#acesso-aos-grupos). Decisões no
-[ADR 0011](adr/0011-editar-e-excluir-grupos-e-participantes.md).
+O grupo é editado e excluído somente pelo [líder](#acesso-aos-grupos). Decisões no
+[ADR 0011](adr/0011-editar-e-excluir-grupos-e-participantes.md) e, para os participantes,
+no [ADR 0013](adr/0013-participante-e-membro-por-convite.md).
 
 ### Grupo
 
 - Editar muda o nome, com as [regras para nomes](#regras-para-nomes). Não há versão: vale a
   última mudança.
 - Excluir é uma **exclusão lógica**: o grupo some de `GET /groups` e todas as rotas dele
-  respondem `404` `group_not_found`, para todos, inclusive o dono. Participantes, despesas,
-  pagamentos e membros **ficam guardados no banco**.
+  respondem `404` `group_not_found`, para todos, inclusive o líder. Participantes,
+  despesas, pagamentos e convites **ficam guardados no banco**.
 - Pode ser excluído mesmo com dívidas em aberto. Não há rota para desfazer: recuperar
   exige alterar o banco, com a aprovação do dono do projeto.
 - A tela pede confirmação, mostra o nome do grupo e avisa que ele some para todos.
 
 ### Participante
 
-- Editar muda o nome, com as mesmas regras e a mesma unicidade da criação. Trocar só
-  maiúsculas do próprio nome é aceito. `id` e `created_at` não mudam, então a ordem e as
-  partes das despesas ficam iguais.
-- Excluir apaga o participante de forma definitiva, e **só quando ele não está em uso**.
-  Está em uso quem pagou uma despesa, aparece em alguma divisão (mesmo com parte `0`) ou
-  está em um [pagamento](#pagamentos), como quem paga ou recebe, **mesmo desfeito**. Nesses
-  casos, `409` (`participant_in_use`) e nada muda.
-
-| Situação do participante | Excluir |
-| --- | --- |
-| nunca usado | `204` |
-| pagou uma despesa | `409` |
-| está em uma divisão com parte `0` | `409` |
-| sem despesas, só em um pagamento ativo ou desfeito | `409` |
-| só estava em despesas já excluídas ou editadas para tirá-lo, sem pagamentos | `204` |
-
-Quem está em um pagamento não pode mais ser excluído, porque o registro continua guardado.
-
-Na tela, o texto do `participant_in_use` é
-"Este participante já aparece em despesas ou pagamentos".
+- O líder muda o nome, com as [regras para nomes](#regras-para-nomes). `id` e `created_at`
+  não mudam, então a ordem e as partes das despesas ficam iguais.
+- O nome é único no grupo, contando os inativos. A comparação ignora maiúsculas e
+  minúsculas, mas diferencia acentos: com `João` no grupo, `joão` é recusado e `Joao` é
+  aceito. É a do `lower()` do PostgreSQL, aplicada ao nome já normalizado e garantida pelo
+  [índice único](ARCHITECTURE.md#modelo-de-dados). Trocar só maiúsculas do próprio nome é
+  aceito.
+- Excluir segue as regras de [remover ou sair](#remover-ou-sair).
 
 ## Pagamentos
 
@@ -636,7 +789,7 @@ Registram que um participante pagou outro, por fora do Rachaí: nenhum dinheiro 
 de uma [transferência sugerida](#transferências-sugeridas).
 
 - `from_participant_id` pagou `amount_cents` a `to_participant_id`. Os dois são
-  participantes diferentes do grupo. O valor segue as [regras do valor](#valor), de 1 a
+  participantes diferentes do grupo, ativos ou não. O valor segue as [regras do valor](#valor), de 1 a
   100000000; dívida maior é registrada em partes.
 - O valor não pode passar do que quem paga **deve** nem do que quem recebe **tem a
   receber** naquele momento. Passando, `409` (`payment_exceeds_balance`). Pagar parte é
@@ -801,17 +954,9 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 | Campo | Tipo | Descrição |
 | --- | --- | --- |
 | `id` | UUID | gerado pela API |
-| `email` | texto | em minúsculas, único |
+| `name` | texto | 1 a 50 caracteres |
+| `phone` | texto | E.164, único |
 | `created_at` | data e hora | gerada pela API |
-
-### Member
-
-| Campo | Tipo | Descrição |
-| --- | --- | --- |
-| `user_id` | UUID | conta |
-| `email` | texto | e-mail da conta |
-| `role` | texto | `owner` ou `member` |
-| `created_at` | data e hora | quando passou a ter acesso ao grupo |
 
 ### Participant
 
@@ -820,7 +965,21 @@ sobre `centavos / 100`. Essa divisão serve só para mostrar o valor.
 | `id` | UUID | gerado pela API |
 | `group_id` | UUID | grupo a que pertence |
 | `name` | texto | 1 a 50 caracteres, único no grupo |
+| `role` | texto | `owner` (líder) ou `member` |
+| `active` | booleano | tem acesso e pode entrar em despesa nova |
+| `has_account` | booleano | está ligado a uma conta |
 | `created_at` | data e hora | gerada pela API |
+
+### Invite
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | UUID | gerado pela API |
+| `name` | texto | nome com que a pessoa vai aparecer |
+| `phone` | texto | telefone convidado, E.164 |
+| `participant_id` | UUID ou `null` | participante sem conta que será assumido |
+| `created_at` | data e hora | gerada pela API |
+| `expires_at` | data e hora | 7 dias depois |
 
 ### Expense
 
@@ -889,21 +1048,27 @@ Cria uma conta e já entra nela.
 Requisição
 
 ```json
-{ "email": "ana@exemplo.com", "password": "frase ficticia para exemplo" }
+{ "name": "Ana", "phone": "+5500900000001", "password": "frase ficticia para exemplo" }
 ```
 
 | Campo | Tipo | Obrigatório | Regras |
 | --- | --- | --- | --- |
-| `email` | texto | sim | [contas](#contas), até 254 |
-| `password` | texto | sim | [contas](#contas), de 5 a 128 |
+| `name` | texto | sim | [regras para nomes](#regras-para-nomes), até 50 |
+| `phone` | texto | sim | [telefone](#telefone) |
+| `password` | texto | sim | [regras de senha](#senha) |
 
-Resposta de sucesso: `201`, com o [cookie da sessão](#sessão)
+Resposta de sucesso: `201`, com o [cookie da sessão](#sessão) e o
+[código de recuperação](#código-de-recuperação)
 
 ```json
 {
-  "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
-  "email": "ana@exemplo.com",
-  "created_at": "2026-12-01T14:00:00Z"
+  "user": {
+    "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
+    "name": "Ana",
+    "phone": "+5500900000001",
+    "created_at": "2026-12-01T14:00:00Z"
+  },
+  "recovery_code": "7K3QF-9XH2M-4TBDA-0WNPR"
 }
 ```
 
@@ -911,15 +1076,15 @@ Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
-| `400` | `validation_error` | corpo, e-mail ou senha inválidos |
-| `409` | `email_taken` | já há conta com o e-mail |
-| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) por IP |
+| `400` | `validation_error` | corpo, nome, telefone ou senha inválidos |
+| `409` | `phone_taken` | já há conta com o telefone |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
 
 ```json
 {
   "error": {
-    "code": "email_taken",
-    "message": "Já existe uma conta com esse e-mail.",
+    "code": "phone_taken",
+    "message": "Já existe uma conta com esse telefone.",
     "fields": []
   }
 }
@@ -934,15 +1099,15 @@ Entra em uma conta.
 Requisição
 
 ```json
-{ "email": "ana@exemplo.com", "password": "frase ficticia para exemplo" }
+{ "phone": "+5500900000001", "password": "frase ficticia para exemplo" }
 ```
 
 | Campo | Tipo | Obrigatório | Regras |
 | --- | --- | --- | --- |
-| `email` | texto | sim | até 254 |
+| `phone` | texto | sim | até 40 caracteres |
 | `password` | texto | sim | até 128, normalizada em NFC |
 
-O login não aplica as regras do cadastro: e-mail fora do formato ou senha curta respondem
+O login não aplica as regras do cadastro: telefone fora do formato ou senha curta respondem
 `401`, como qualquer credencial errada.
 
 Resposta de sucesso: `200`, com o [cookie da sessão](#sessão) e o [User](#user)
@@ -950,7 +1115,8 @@ Resposta de sucesso: `200`, com o [cookie da sessão](#sessão) e o [User](#user
 ```json
 {
   "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
-  "email": "ana@exemplo.com",
+  "name": "Ana",
+  "phone": "+5500900000001",
   "created_at": "2026-12-01T14:00:00Z"
 }
 ```
@@ -960,14 +1126,14 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | corpo inválido; campo ausente, de outro tipo ou longo demais |
-| `401` | `invalid_credentials` | e-mail ou senha errados |
+| `401` | `invalid_credentials` | telefone ou senha errados |
 | `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
 
 ```json
 {
   "error": {
     "code": "invalid_credentials",
-    "message": "E-mail ou senha incorretos.",
+    "message": "Telefone ou senha incorretos.",
     "fields": []
   }
 }
@@ -979,9 +1145,10 @@ Encerra a sessão atual.
 
 - Autenticação: não é exigida
 
-Requisição sem corpo. Resposta de sucesso: `204`, que encerra a sessão no servidor e manda
-o navegador apagar o cookie (`Max-Age=0`). Sem sessão, ou com sessão vencida, a resposta é
-a mesma.
+Requisição sem corpo.
+
+Resposta de sucesso: `204`, que encerra a sessão no servidor e manda o navegador apagar o
+cookie (`Max-Age=0`). Sem sessão, ou com sessão vencida, a resposta é a mesma.
 
 Erros
 
@@ -995,12 +1162,15 @@ Mostra a conta da sessão.
 
 - Autenticação: [sessão](#sessão)
 
+Requisição sem corpo.
+
 Resposta de sucesso: `200`
 
 ```json
 {
   "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
-  "email": "ana@exemplo.com",
+  "name": "Ana",
+  "phone": "+5500900000001",
   "created_at": "2026-12-01T14:00:00Z"
 }
 ```
@@ -1021,23 +1191,200 @@ Erros
 }
 ```
 
-### GET /groups/{group_id}/members
+### POST /auth/password
 
-Lista quem tem acesso ao grupo: o dono primeiro, depois os membros por ordem de entrada
-(`created_at` crescente; empate por `user_id`).
+Troca a senha de quem está logado.
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão)
+
+Requisição
+
+```json
+{ "current_password": "frase ficticia para exemplo", "new_password": "outra frase de exemplo" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `current_password` | texto | sim | até 128 |
+| `new_password` | texto | sim | [regras de senha](#senha) |
+
+Resposta de sucesso: `204`. Encerra **todas** as sessões da conta e devolve o cookie de uma
+sessão nova. O código de recuperação continua o mesmo.
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | campo inválido; `same_password` em `new_password` igual à atual |
+| `401` | `invalid_credentials` | `current_password` errada |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
+
+```json
+{
+  "error": {
+    "code": "invalid_credentials",
+    "message": "A senha atual não confere.",
+    "fields": []
+  }
+}
+```
+
+### POST /auth/recover
+
+Define uma senha nova com o código de recuperação.
+
+- Autenticação: não
+
+Requisição
+
+```json
+{
+  "phone": "+5500900000001",
+  "recovery_code": "7K3QF-9XH2M-4TBDA-0WNPR",
+  "new_password": "outra frase de exemplo"
+}
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `phone` | texto | sim | até 40 caracteres |
+| `recovery_code` | texto | sim | até 40 caracteres; [código](#código-de-recuperação) |
+| `new_password` | texto | sim | [regras de senha](#senha) |
+
+Resposta de sucesso: `200`, com o cookie de uma sessão nova e **outro código**. As sessões
+anteriores são encerradas.
+
+```json
+{
+  "user": {
+    "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
+    "name": "Ana",
+    "phone": "+5500900000001",
+    "created_at": "2026-12-01T14:00:00Z"
+  },
+  "recovery_code": "7K3QF-9XH2M-4TBDA-0WNPR"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | campo inválido, inclusive a senha nova |
+| `401` | `invalid_credentials` | telefone sem conta, código errado ou já usado |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
+
+```json
+{
+  "error": {
+    "code": "invalid_credentials",
+    "message": "Telefone ou código incorretos.",
+    "fields": []
+  }
+}
+```
+
+### POST /auth/recovery-code
+
+Gera outro código de recuperação e invalida o anterior.
+
+- Autenticação: [sessão](#sessão)
+
+Requisição
+
+```json
+{ "password": "frase ficticia para exemplo" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `password` | texto | sim | senha atual |
 
 Resposta de sucesso: `200`
+
+```json
+{ "recovery_code": "2MZ8D-QW4KT-9BXHC-6JPN1" }
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | campo inválido |
+| `401` | `invalid_credentials` | `password` errada |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
+
+### POST /auth/migrate
+
+Atualiza, uma única vez, uma conta criada com e-mail.
+
+- Autenticação: não
+
+Requisição
+
+```json
+{
+  "email": "ana@exemplo.com",
+  "password": "senha antiga",
+  "name": "Ana",
+  "phone": "+5500900000001",
+  "new_password": "frase ficticia para exemplo"
+}
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `email` | texto | sim | até 254; sem os espaços das pontas e em minúsculas |
+| `password` | texto | sim | senha atual, até 128 |
+| `name` | texto | sim | até 50 |
+| `phone` | texto | sim | [telefone](#telefone) |
+| `new_password` | texto | sim | [regras de senha](#senha) |
+
+Resposta de sucesso: `200`, com o cookie de uma sessão nova e o código de recuperação. As
+sessões anteriores são encerradas. A partir daí o e-mail não serve mais para entrar.
+
+```json
+{
+  "user": {
+    "id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
+    "name": "Ana",
+    "phone": "+5500900000001",
+    "created_at": "2026-12-01T14:00:00Z"
+  },
+  "recovery_code": "7K3QF-9XH2M-4TBDA-0WNPR"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | campo inválido |
+| `401` | `invalid_credentials` | e-mail ou senha errados, ou conta já atualizada |
+| `409` | `phone_taken` | o telefone é de outra conta |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
+
+### GET /groups/{group_id}/invites
+
+Lista os convites pendentes, do mais novo para o mais antigo (`created_at`
+decrescente; empate por `id`).
+
+- Autenticação: [sessão](#sessão); somente o [líder](#acesso-aos-grupos)
+
+Requisição sem corpo.
+
+Resposta de sucesso: `200`, sem o token
 
 ```json
 {
   "items": [
     {
-      "user_id": "d2b6f0a4-8c15-4e7b-9a3d-6f1c2b8e5a90",
-      "email": "ana@exemplo.com",
-      "role": "owner",
-      "created_at": "2026-12-01T14:30:00Z"
+      "id": "6b2d9f41-3a57-4c8e-9d10-7e4a2c5b8f36",
+      "name": "Bia",
+      "phone": "+5500900000002",
+      "participant_id": null,
+      "created_at": "2026-12-01T15:00:00Z",
+      "expires_at": "2026-12-08T15:00:00Z"
     }
   ]
 }
@@ -1048,81 +1395,241 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id` não é um UUID |
-| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
+| `403` | `owner_required` | não é o líder |
+| `404` | `group_not_found` | grupo inexistente ou sem acesso |
 
-### POST /groups/{group_id}/members
+### POST /groups/{group_id}/invites
 
-Dá acesso ao grupo a uma conta cadastrada.
+Cria um [convite](#convite).
 
-- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); somente o [líder](#acesso-aos-grupos)
 
 Requisição
 
 ```json
-{ "email": "bia@exemplo.com" }
+{ "name": "Bia", "phone": "+5500900000002" }
 ```
 
 | Campo | Tipo | Obrigatório | Regras |
 | --- | --- | --- | --- |
-| `group_id` (caminho) | UUID | sim | grupo do dono |
-| `email` | texto | sim | formato de [e-mail](#contas) |
+| `group_id` (caminho) | UUID | sim | grupo do líder |
+| `name` | texto | sim | [regras para nomes](#regras-para-nomes), até 50 |
+| `phone` | texto | sim | [telefone](#telefone) |
+| `participant_id` | UUID | não | participante do grupo sem conta |
 
-Resposta de sucesso: `201`
+Resposta de sucesso: `201`, com o `token`
 
 ```json
 {
-  "user_id": "f4c8a1d7-2e69-4b03-8d5a-9c7e0b3f6a12",
-  "email": "bia@exemplo.com",
-  "role": "member",
-  "created_at": "2026-12-01T14:35:00Z"
+  "id": "6b2d9f41-3a57-4c8e-9d10-7e4a2c5b8f36",
+  "name": "Bia",
+  "phone": "+5500900000002",
+  "participant_id": null,
+  "created_at": "2026-12-01T15:00:00Z",
+  "expires_at": "2026-12-08T15:00:00Z",
+  "token": "exemplo-de-token-que-so-aparece-uma-vez"
 }
 ```
+
+O nome só é conferido ao aceitar: quem volta ao grupo mantém o próprio nome.
 
 Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
-| `400` | `validation_error` | `group_id`, corpo ou `email` inválido |
-| `403` | `owner_required` | quem pediu é membro, não o dono |
-| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
-| `404` | `user_not_found` | não há conta com o e-mail |
-| `409` | `already_member` | a conta já é dona ou membro |
-| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) por conta |
+| `400` | `validation_error` | campo inválido; `participant_id` de fora do grupo (`not_in_group`) |
+| `403` | `owner_required` | não é o líder |
+| `404` | `group_not_found` | grupo inexistente ou sem acesso |
+| `409` | `participant_has_account` | o participante já tem conta |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
 
-```json
-{
-  "error": {
-    "code": "user_not_found",
-    "message": "Não encontramos conta com esse e-mail.",
-    "fields": []
-  }
-}
-```
+### DELETE /groups/{group_id}/invites/{invite_id}
 
-### DELETE /groups/{group_id}/members/{user_id}
+Revoga um convite pendente. O registro fica guardado.
 
-Remove um membro, ou sai do grupo.
+- Autenticação: [sessão](#sessão); somente o [líder](#acesso-aos-grupos)
 
-- Autenticação: [sessão](#sessão); o dono remove membros, e cada membro pode remover a si
-  mesmo
+Requisição sem corpo.
 
-Requisição sem corpo. Resposta de sucesso: `204`.
+Resposta de sucesso: `204`.
 
 Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | identificador inválido |
-| `403` | `owner_required` | um membro tentou remover outra pessoa |
-| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
-| `404` | `member_not_found` | `user_id` não tem acesso ao grupo |
-| `409` | `owner_cannot_leave` | o dono pediu a própria remoção |
+| `403` | `owner_required` | não é o líder |
+| `404` | `group_not_found` | grupo inexistente ou sem acesso |
+| `404` | `invite_not_found` | não há convite pendente com esse `id` no grupo |
+
+### POST /invites/preview
+
+Mostra para que serve um convite, antes de entrar ou se cadastrar.
+
+- Autenticação: não
+
+Requisição
+
+```json
+{ "token": "exemplo-de-token-que-so-aparece-uma-vez" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `token` | texto | sim | até 100 caracteres |
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "group_name": "Viagem de férias",
+  "inviter_name": "Ana",
+  "name": "Bia",
+  "expires_at": "2026-12-08T15:00:00Z"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | campo inválido |
+| `404` | `invite_not_found` | convite inválido, vencido, usado ou revogado |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
+
+```json
+{
+  "error": {
+    "code": "invite_not_found",
+    "message": "Convite inválido, vencido ou já usado.",
+    "fields": []
+  }
+}
+```
+
+### POST /invites/accept
+
+Aceita um convite: a conta passa a participar do grupo.
+
+- Autenticação: [sessão](#sessão)
+
+Requisição
+
+```json
+{ "token": "exemplo-de-token-que-so-aparece-uma-vez", "name": "Beatriz" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `token` | texto | sim | até 100 caracteres |
+| `name` | texto | não | como quer aparecer, até 50 |
+
+A API confere, nesta ordem: o convite, o telefone da conta, se ela já participa e o nome.
+Sem `name`, vale o do convite; quem volta ao grupo mantém o nome que tinha. Em um `403` ou `409`, o
+convite continua pendente.
+
+Resposta de sucesso: `200`, com o [Group](#group)
+
+```json
+{
+  "id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "name": "Viagem de férias",
+  "created_at": "2026-12-01T14:30:00Z",
+  "role": "member"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | campo inválido |
+| `404` | `invite_not_found` | convite inválido, vencido, usado ou revogado |
+| `403` | `invite_phone_mismatch` | o telefone da conta não é o convidado |
+| `409` | `already_participant` | a conta já participa |
+| `409` | `participant_name_taken` | escolha outro `name` |
+| `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
+
+```json
+{
+  "error": {
+    "code": "invite_phone_mismatch",
+    "message": "Este convite é para outro número de telefone.",
+    "fields": []
+  }
+}
+```
+
+### GET /claims
+
+Lista os grupos [anteriores](#contas-e-grupos-anteriores) em que a conta era dona e que ainda não têm
+líder, com os participantes sem conta de cada um.
+
+- Autenticação: [sessão](#sessão)
+
+Requisição sem corpo.
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "items": [
+    {
+      "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+      "group_name": "Viagem de férias",
+      "participants": [
+        { "id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35", "name": "Ana" }
+      ]
+    }
+  ]
+}
+```
+
+### POST /claims/{group_id}
+
+Assume a liderança de um grupo pendente.
+
+- Autenticação: [sessão](#sessão)
+
+Requisição
+
+```json
+{ "participant_id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35" }
+```
+
+| Campo | Tipo | Obrigatório | Regras |
+| --- | --- | --- | --- |
+| `group_id` (caminho) | UUID | sim | grupo pendente da conta |
+| `participant_id` | UUID | não | quem a pessoa é; ausente, cria um participante |
+| `name` | texto | não | nome com que fica, até 50 |
+
+Sem `participant_id`, o participante novo usa o `name` enviado ou o nome da conta.
+
+Resposta de sucesso: `200`
+
+```json
+{
+  "id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "name": "Viagem de férias",
+  "created_at": "2026-12-01T14:30:00Z",
+  "role": "owner"
+}
+```
+
+Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `validation_error` | campo inválido; `participant_id` de fora do grupo (`not_in_group`) |
+| `404` | `claim_not_found` | a conta não tem esse grupo pendente |
+| `409` | `participant_has_account` | o participante já tem conta |
+| `409` | `participant_name_taken` | escolha outro `name` ou o participante certo |
 
 ### POST /groups
 
-Cria um grupo, sem participantes.
+Cria um grupo. Quem cria é o líder e o primeiro participante, com o nome da conta.
 
-- Autenticação: [sessão](#sessão); quem cria é o dono
+- Autenticação: [sessão](#sessão); quem cria é o líder
 
 Requisição
 
@@ -1182,7 +1689,7 @@ Não há rota para um grupo só: a tela obtém o nome do grupo nesta lista.
 
 Muda o nome do grupo.
 
-- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); somente o [líder](#acesso-aos-grupos)
 
 Requisição
 
@@ -1192,7 +1699,7 @@ Requisição
 
 | Campo | Tipo | Obrigatório | Regras |
 | --- | --- | --- | --- |
-| `group_id` (caminho) | UUID | sim | grupo do dono |
+| `group_id` (caminho) | UUID | sim | grupo do líder |
 | `name` | texto | sim | [regras para nomes](#regras-para-nomes), até 80 |
 
 Resposta de sucesso: `200`
@@ -1211,14 +1718,14 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id`, corpo ou `name` inválido |
-| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `403` | `owner_required` | quem pediu não é o líder |
 | `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 
 ### DELETE /groups/{group_id}
 
 [Exclui](#grupo) o grupo, sem apagar os dados.
 
-- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); somente o [líder](#acesso-aos-grupos)
 
 Requisição sem corpo. Resposta de sucesso: `204`. Repetir responde `404`.
 
@@ -1227,82 +1734,15 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | `group_id` não é um UUID |
-| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `403` | `owner_required` | quem pediu não é o líder |
 | `404` | `group_not_found` | o grupo não existe, já foi excluído ou a conta não tem acesso |
-
-### POST /groups/{group_id}/participants
-
-Adiciona um participante ao grupo, pelo nome.
-
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
-
-Requisição
-
-```json
-{ "name": "Ana" }
-```
-
-| Campo | Tipo | Obrigatório | Regras |
-| --- | --- | --- | --- |
-| `group_id` (caminho) | UUID | sim | grupo existente |
-| `name` | texto | sim | [regras para nomes](#regras-para-nomes), até 50; único no grupo |
-
-A comparação de nomes ignora maiúsculas e minúsculas, mas diferencia acentos: com `João`
-no grupo, `joão` é recusado e `Joao` é aceito. O mesmo nome pode existir em outro grupo.
-
-A comparação é a do `lower()` do PostgreSQL, aplicada ao nome já normalizado, e quem a
-garante é o [índice único](ARCHITECTURE.md#modelo-de-dados). A API não compara com outro
-algoritmo: o `casefold()` do Python, por exemplo, trata `ß` como `ss`, e o `lower()` não.
-
-Resposta de sucesso: `201`
-
-```json
-{
-  "id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
-  "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
-  "name": "Ana",
-  "created_at": "2026-12-01T14:31:00Z"
-}
-```
-
-Erros
-
-| Status | `code` | Quando |
-| --- | --- | --- |
-| `400` | `validation_error` | `group_id`, corpo ou `name` inválido |
-| `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
-| `409` | `participant_name_taken` | nome já usado no grupo |
-
-Corpo do `404`:
-
-```json
-{
-  "error": {
-    "code": "group_not_found",
-    "message": "Grupo não encontrado.",
-    "fields": []
-  }
-}
-```
-
-Corpo do `409`:
-
-```json
-{
-  "error": {
-    "code": "participant_name_taken",
-    "message": "Já existe um participante com esse nome no grupo.",
-    "fields": []
-  }
-}
-```
 
 ### GET /groups/{group_id}/participants
 
-Lista os participantes do grupo, na ordem em que foram adicionados (`created_at`
+Lista os participantes do grupo, ativos e inativos, na ordem de inclusão (`created_at`
 crescente; empate por `id`).
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Resposta de sucesso: `200`
 
@@ -1313,6 +1753,9 @@ Resposta de sucesso: `200`
       "id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
       "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
       "name": "Ana",
+      "role": "owner",
+      "active": true,
+      "has_account": true,
       "created_at": "2026-12-01T14:31:00Z"
     }
   ]
@@ -1326,14 +1769,23 @@ Erros
 | `400` | `validation_error` | `group_id` não é um UUID |
 | `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 
-Os corpos de `400` e `404` seguem o [formato de erros](#formato-de-erros), como nos
-exemplos acima.
+Corpo do `404`:
+
+```json
+{
+  "error": {
+    "code": "group_not_found",
+    "message": "Grupo não encontrado.",
+    "fields": []
+  }
+}
+```
 
 ### PUT /groups/{group_id}/participants/{participant_id}
 
 Muda o nome de um participante.
 
-- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); somente o [líder](#acesso-aos-grupos)
 
 Requisição
 
@@ -1343,7 +1795,7 @@ Requisição
 
 | Campo | Tipo | Obrigatório | Regras |
 | --- | --- | --- | --- |
-| `group_id` (caminho) | UUID | sim | grupo do dono |
+| `group_id` (caminho) | UUID | sim | grupo do líder |
 | `participant_id` (caminho) | UUID | sim | participante do grupo |
 | `name` | texto | sim | [regras para nomes](#regras-para-nomes), até 50; único no grupo |
 
@@ -1354,6 +1806,9 @@ Resposta de sucesso: `200`
   "id": "b81d4c77-0f3a-4e52-a6c9-7d1e9f204a35",
   "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
   "name": "Ana Paula",
+  "role": "owner",
+  "active": true,
+  "has_account": true,
   "created_at": "2026-12-01T14:31:00Z"
 }
 ```
@@ -1363,34 +1818,49 @@ Erros
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | identificador, corpo ou `name` inválido |
-| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `403` | `owner_required` | quem pediu não é o líder |
 | `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 | `404` | `participant_not_found` | o participante não existe nesse grupo |
 | `409` | `participant_name_taken` | outro participante já usa o nome |
 
 ### DELETE /groups/{group_id}/participants/{participant_id}
 
-Exclui um participante que [não está em uso](#participante).
+[Remove](#remover-ou-sair) um participante, ou sai do grupo.
 
-- Autenticação: [sessão](#sessão); somente o [dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); o líder remove os outros, e cada pessoa pode remover a si mesma
 
-Requisição sem corpo. Resposta de sucesso: `204`.
+Requisição sem corpo.
+
+Resposta de sucesso: `204`, sem corpo, quando o participante é apagado; ou `200`, quando
+ele fica inativo:
+
+```json
+{
+  "id": "c2a7e915-4d38-4b6f-8a01-5e9c3f7b2d64",
+  "group_id": "3f0c9a2e-6a1b-4c8e-9d4f-2b7a1e5c8d10",
+  "name": "Bia",
+  "role": "member",
+  "active": false,
+  "has_account": true,
+  "created_at": "2026-12-01T14:32:00Z"
+}
+```
 
 Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
 | `400` | `validation_error` | identificador inválido |
-| `403` | `owner_required` | quem pediu é membro, não o dono |
+| `403` | `owner_required` | alguém tentou remover outra pessoa |
 | `404` | `group_not_found` | o grupo não existe ou a conta não tem acesso |
 | `404` | `participant_not_found` | o participante não existe nesse grupo |
-| `409` | `participant_in_use` | está em despesa ou pagamento |
+| `409` | `owner_cannot_leave` | o líder pediu a própria remoção |
 
 ```json
 {
   "error": {
-    "code": "participant_in_use",
-    "message": "Este participante está em despesas ou pagamentos e não pode ser excluído.",
+    "code": "owner_cannot_leave",
+    "message": "O líder não pode sair do grupo nem ser removido.",
     "fields": []
   }
 }
@@ -1400,7 +1870,7 @@ Erros
 
 Lança uma despesa no grupo e calcula a parte de cada pessoa.
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Requisição, dividindo com todos:
 
@@ -1497,7 +1967,7 @@ Corpo do `400` com dois participantes de fora do grupo:
 Lista as despesas do grupo, com a parte de cada pessoa, da mais nova para a mais antiga
 (`created_at` decrescente; empate por `id`).
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Resposta de sucesso: `200`
 
@@ -1536,7 +2006,7 @@ Erros
 
 Substitui os dados de uma despesa e recalcula as partes.
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Requisição, mantendo as mesmas pessoas na divisão:
 
@@ -1605,7 +2075,7 @@ Não há rota para ler uma despesa só: `GET` neste endereço responde `405`.
 
 Exclui uma despesa e as partes dela.
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Requisição, sem corpo:
 
@@ -1653,7 +2123,7 @@ Corpo do `404` da despesa:
 
 Mostra o [saldo](#saldos) de cada participante e as transferências sugeridas.
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Resposta de sucesso: `200`. Por trazer duas listas, não usa `{"items": [...]}`.
 `balances` traz todos os participantes do grupo, na ordem de inclusão. Exemplo com duas despesas: `1000`, paga por A e dividida por A, B e C; e
@@ -1717,7 +2187,7 @@ Erros
 Lista os pagamentos do grupo, inclusive os desfeitos, do mais novo para o mais antigo
 (`created_at` decrescente; empate por `id`).
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Resposta de sucesso: `200`
 
@@ -1748,7 +2218,7 @@ Erros
 
 Registra um [pagamento](#pagamentos) entre dois participantes.
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Requisição
 
@@ -1806,7 +2276,7 @@ Erros
 
 Desfaz um pagamento.
 
-- Autenticação: [sessão](#sessão); [membro ou dono](#acesso-aos-grupos)
+- Autenticação: [sessão](#sessão); [participante](#acesso-aos-grupos)
 
 Requisição sem corpo. Resposta de sucesso: `200`, com o pagamento. Se já estava desfeito,
 nada muda e `canceled_at` continua o mesmo.

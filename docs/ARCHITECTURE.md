@@ -3,7 +3,8 @@
 Rachaí é um sistema para dividir contas entre amigos. Este documento descreve a fundação
 técnica, grupos e participantes, despesas com divisão igual, edição, exclusão, saldos,
 limites de tamanho, login, acesso por grupo, pagamentos e edição e exclusão de grupos e
-participantes (implementados na API).
+participantes (implementados na API). Também define a Sprint 5, ainda não implementada:
+entrada por convite, login por telefone, troca e recuperação de senha.
 
 Quando o código e este documento divergirem, corrija um dos dois no mesmo PR.
 
@@ -28,6 +29,7 @@ apps/
 docs/
   ARCHITECTURE.md      Este documento
   api.md               Contrato da API
+  plano-https-e-copias.md  Plano de HTTPS e cópias de segurança
   adr/                 Decisões de arquitetura, uma por arquivo
 .github/               Templates e workflows
 docker-compose.yml     Ambiente local
@@ -62,7 +64,7 @@ servidor) e Vitest com Testing Library (testes).
 
 | Pasta em `apps/web/src` | Responsabilidade |
 | --- | --- |
-| `pages/` | uma tela por rota: `/entrar` e `/cadastrar`; com sessão, `/` (grupos da conta), `/grupos/:groupId` (participantes; o dono renomeia e exclui o grupo e os participantes), `/grupos/:groupId/despesas` (lançar, editar e excluir), `/grupos/:groupId/saldos` (saldos e pagamentos) e `/grupos/:groupId/membros` (membros) |
+| `pages/` | uma tela por rota (a Sprint 5 acrescenta convite, recuperação e conta antiga, e troca membros por convites): `/entrar` e `/cadastrar`; com sessão, `/` (grupos da conta), `/grupos/:groupId` (participantes; o dono renomeia e exclui o grupo e os participantes), `/grupos/:groupId/despesas` (lançar, editar e excluir), `/grupos/:groupId/saldos` (saldos e pagamentos) e `/grupos/:groupId/membros` (membros) |
 | `components/` | partes reaproveitadas das telas |
 | `api/` | chamadas, tipos, erros, consultas e a API simulada |
 | `lib/` | funções sem interface, como a conferência de nomes e a [conversão de reais](api.md#valores-em-reais-na-tela) |
@@ -313,6 +315,77 @@ Classe `Payment`; tabela `payments`. Todas as colunas são obrigatórias, menos
   um participante não é excluído enquanto uma despesa passa a citá-lo.
 - Leituras não bloqueiam.
 
+#### Sprint 5: pessoa única, convites e telefone
+
+Previsto para uma migração nova, que **só acrescenta**: nenhuma linha, coluna ou tabela é
+apagada ([ADR 0013](adr/0013-participante-e-membro-por-convite.md) a
+[ADR 0016](adr/0016-migracao-sem-apagar-dados.md)).
+
+```mermaid
+erDiagram
+  users |o--o{ participants : "é, em cada grupo"
+  groups ||--o{ invites : tem
+  participants |o--o{ invites : "pode ser assumido"
+  users ||--o{ invites : criou
+  users {
+    varchar_254 email "agora opcional"
+    varchar_50 name
+    varchar_16 phone
+    timestamptz phone_confirmed_at
+    char_64 recovery_code_hash
+    timestamptz recovery_code_created_at
+  }
+  participants {
+    uuid user_id FK
+    varchar_6 role
+    timestamptz removed_at
+  }
+  invites {
+    uuid id PK
+    uuid group_id FK
+    uuid participant_id FK
+    uuid created_by FK
+    uuid accepted_by FK
+    varchar_50 name
+    varchar_16 phone
+    char_64 token_hash
+    timestamptz created_at
+    timestamptz expires_at
+    timestamptz accepted_at
+    timestamptz revoked_at
+  }
+```
+
+Colunas novas em `users` e `participants` e a tabela `invites`. Opcionais: todas as novas
+de `users`; `user_id` e `removed_at`; `participant_id`, `accepted_by`, `accepted_at` e
+`revoked_at`. `role` tem padrão `member`.
+
+| Índice ou restrição | Definição | Motivo |
+| --- | --- | --- |
+| `uq_users_phone` | único em `phone` | uma conta por telefone |
+| `ck_users_identifier` | `email IS NOT NULL OR phone IS NOT NULL` | toda conta tem como entrar |
+| `uq_participants_group_id_user_id` | único em `(group_id, user_id)` onde há `user_id` | a mesma conta uma vez por grupo |
+| `uq_participants_owner` | único em `(group_id)` onde `role = 'owner'` e `removed_at` vazio | no máximo um líder |
+| `ck_participants_role` | `role IN ('owner', 'member')` | proteção além da API |
+| `uq_invites_token_hash` | único em `token_hash` | busca pelo convite |
+| `ix_invites_group_id` | `(group_id)` | lista os pendentes |
+
+- **Ativo** é `user_id` preenchido e `removed_at` vazio. O acesso passa a vir daqui, ainda
+  só em `app/services/access.py`.
+- `group_members` **continua no banco** e vira somente a lista de lideranças antigas a
+  assumir (`GET /claims`), escrita também pelo `assign_groups`. Só a linha `owner` é lida.
+- Sessão de conta sem `phone` não vale.
+- Apagar um participante sem uso: antes, revogue os convites pendentes dele e esvazie o
+  `participant_id` deles, na mesma transação.
+- Bloqueios, sempre o grupo primeiro: lançar, editar e excluir despesa, desfazer pagamento,
+  criar e revogar convite e editar participante usam `FOR SHARE`; aceitar convite, assumir
+  grupo, remover participante, registrar pagamento e editar ou excluir grupo usam
+  `FOR NO KEY UPDATE`. Aceitar bloqueia depois a linha do convite (`FOR UPDATE`), para o
+  uso único valer com acessos simultâneos.
+- A recuperação troca o código com uma atualização condicionada ao hash antigo, para o uso
+  único valer.
+- A lista de senhas comuns é um arquivo do repositório, carregado uma vez na memória.
+
 ## Contrato entre web e API
 
 [api.md](api.md) é a fonte da verdade. Rotas, payloads e erros são definidos ali antes
@@ -350,7 +423,12 @@ da implementação, para backend e frontend trabalharem em paralelo.
 - Uso somente local, com contas e dados fictícios. No modo celular, o HTTP expõe senha e
   sessão na rede ([ADR 0008](adr/0008-autenticacao-com-sessao.md)).
 - CORS liberado apenas para as origens configuradas, com cookies e nunca com `*`.
-- Logs não registram senhas, tokens, cookies ou dados pessoais, como e-mails.
+- Logs não registram senhas, tokens, cookies ou dados pessoais, como e-mails e telefones.
+  Telefone, código de recuperação e token de convite só viajam no corpo da requisição.
+- A página `/docs` passa a usar arquivos servidos pela própria API, sem CDN, e o ReDoc é
+  desligado (previsto, [issue #62](https://github.com/lumen-labs-ai/rachai/issues/62)).
+- HTTPS e cópias de segurança: [plano](plano-https-e-copias.md). Antes de atualizar uma
+  instalação com dados, faça uma cópia: o Compose aplica as migrações ao subir.
 - Segredos do CI ficam no GitHub Secrets.
 
 ## Testes e CI
@@ -382,7 +460,11 @@ registrada em um ADR.
 | [0009](adr/0009-acesso-por-grupo.md) | Acesso por grupo, com dono e membros |
 | [0010](adr/0010-pagamentos.md) | Pagamentos registrados, limitados ao que está em aberto e desfeitos sem apagar |
 | [0011](adr/0011-editar-e-excluir-grupos-e-participantes.md) | Exclusão lógica de grupo e exclusão de participante sem uso |
-| [0012](adr/0012-tamanho-minimo-da-senha.md) | Senha de 5 a 128 caracteres para o uso local (substitui a regra de tamanho do 0008) |
+| [0012](adr/0012-tamanho-minimo-da-senha.md) | Senha de 5 a 128 caracteres para o uso local (substituído pelo 0015) |
+| [0013](adr/0013-participante-e-membro-por-convite.md) | Participante e membro são a mesma pessoa, que entra por convite (substitui o 0009 e parte do 0011) |
+| [0014](adr/0014-telefone-como-identificador.md) | Telefone no lugar do e-mail, sem verificação (substitui o login do 0008) |
+| [0015](adr/0015-senhas-e-recuperacao.md) | Senha de 8 a 128 com lista de comuns, troca e código de recuperação |
+| [0016](adr/0016-migracao-sem-apagar-dados.md) | Migração da Sprint 5 sem apagar dados |
 
 Para uma decisão nova, crie `docs/adr/NNNN-titulo-curto.md` com número sequencial e as
 seções Status, Contexto, Decisão e Consequências. Um ADR aceito não é reescrito: um novo
