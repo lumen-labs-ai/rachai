@@ -424,7 +424,9 @@ da implementação, para backend e frontend trabalharem em paralelo.
   sessão na rede ([ADR 0008](adr/0008-autenticacao-com-sessao.md)).
 - CORS liberado apenas para as origens configuradas, com cookies e nunca com `*`.
 - Logs não registram senhas, tokens, cookies ou dados pessoais, como e-mails e telefones.
-  Telefone, código de recuperação e token de convite só viajam no corpo da requisição.
+  Nas requisições ao Rachaí, telefone, código de recuperação e token de convite só viajam
+  no corpo. O link `wa.me` leva somente o telefone, nunca o token
+  ([enviar o convite](api.md#enviar-o-convite)).
 - A página `/docs` passa a usar arquivos servidos pela própria API, sem CDN, e o ReDoc é
   desligado (previsto, [issue #62](https://github.com/lumen-labs-ai/rachai/issues/62)).
 - HTTPS e cópias de segurança: [plano](plano-https-e-copias.md). Antes de atualizar uma

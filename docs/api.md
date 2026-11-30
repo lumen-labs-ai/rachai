@@ -235,8 +235,10 @@ continuam exigindo `Content-Type: application/json`.
   lista de participantes não o traz.
 - Sem verificação, **alguém pode criar conta com o número de outra pessoa**. Para usar um
   convite alheio, precisaria do link e do número, antes de o dono do número se cadastrar.
-- Logs não registram telefone, senha, código, convite, token nem cookie. Telefone e token
-  só viajam no corpo, nunca no caminho ou na consulta de uma rota.
+- Logs não registram telefone, senha, código, convite, token nem cookie. Nas rotas do
+  Rachaí, telefone e token só viajam no corpo, nunca no caminho ou na consulta.
+- A única saída do telefone em um endereço é o link `wa.me` que o líder abre, sem token
+  e sem texto ([enviar o convite](#enviar-o-convite)).
 
 ### Modo celular
 
@@ -297,16 +299,21 @@ está, e **pode quitar dívida por pagamento**. Não entra em despesa nova.
 
 ### Enviar o convite
 
-A API não envia nada. A tela monta o link `<endereço da tela>/convite#<token>` e oferece:
+A API não envia nada. A tela monta o link `<endereço da tela>/convite#<token>`, mostra a
+mensagem pronta e oferece:
 
-- **Abrir no WhatsApp:** `https://wa.me/<telefone sem +>?text=<mensagem com o link>`. É de
-  graça e quem envia é o líder, pelo próprio aplicativo. O texto passa pelo endereço do
-  WhatsApp.
-- **Copiar mensagem**, ou o texto selecionável quando o navegador não permite copiar (em
-  HTTP fora de `localhost`).
+- **Copiar mensagem**, em um toque. Onde `navigator.clipboard` não existe (HTTP fora de
+  `localhost`), copie pela seleção do texto (`document.execCommand('copy')`); se ainda
+  assim falhar, deixe a mensagem selecionada e avise.
+- **Abrir no WhatsApp:** `https://wa.me/<telefone sem +>`, **sem `text` nem outro
+  parâmetro**. Abre a conversa, e o líder cola a mensagem. É de graça e quem envia é o
+  líder, pelo próprio aplicativo.
 
 A mensagem é: "Oi, {nome}! Estou dividindo contas no Rachaí. Entra no grupo {grupo} por
 este link: {link}".
+
+**O token nunca entra em um endereço enviado a um servidor**, nem do Rachaí nem do
+WhatsApp. Ele chega à outra pessoa apenas dentro da mensagem colada.
 
 O token vai depois do `#`, que o navegador não envia ao servidor. A tela o guarda só na
 memória ou no próprio endereço enquanto a pessoa entra ou se cadastra, e o manda no corpo.
@@ -354,7 +361,10 @@ O acesso é do **participante ativo** ligado à conta.
 
 ## Contas e grupos anteriores
 
-Nada é apagado na mudança ([ADR 0016](adr/0016-migracao-sem-apagar-dados.md)).
+A migração não apaga nenhum dado existente
+([ADR 0016](adr/0016-migracao-sem-apagar-dados.md)). Isso é sobre a mudança: excluir um
+participante **nunca usado** já é possível desde a Sprint 4 e continua, por ação do líder
+ou da própria pessoa ao [sair](#remover-ou-sair).
 
 - **Conta criada com e-mail:** precisa ser atualizada uma vez, em
   [`POST /auth/migrate`](#post-authmigrate), informando nome, telefone e uma senha nova. Até
@@ -366,6 +376,29 @@ Nada é apagado na mudança ([ADR 0016](adr/0016-migracao-sem-apagar-dados.md)).
   `participant_id` que corresponde a cada um.
 - **Participantes sem conta:** continuam com o histórico, inativos, até aceitarem um
   convite.
+
+### Conta antiga com a senha esquecida
+
+Sem a senha antiga não há como atualizar a conta pela aplicação. Quem administra o
+computador pode criar uma senha temporária:
+
+```bash
+docker compose exec api python -m app.reset_legacy_password --email conta@exemplo.com
+```
+
+- Vale **somente para conta ainda sem telefone**. Conta já atualizada, ou e-mail sem
+  conta, termina com erro, sem alterar.
+- Pede para digitar o e-mail de novo, como confirmação. Sem a confirmação igual, ou sem
+  terminal interativo, nada muda.
+- Gera 20 caracteres aleatórios, mostra uma única vez e guarda só o hash Argon2id. A
+  senha anterior deixa de valer; repetir gera outra e invalida a temporária anterior.
+- A pessoa usa a temporária em [`POST /auth/migrate`](#post-authmigrate) e escolhe uma
+  senha diferente. A temporária não vence sozinha: entregue-a em mãos e não guarde a
+  saída do terminal.
+- Não apaga nada, não mexe em grupos e não registra a senha em log.
+- **Executado somente à mão.** Nenhuma automação o chama, e ninguém o executa sobre os
+  dados do dono do projeto sem a aprovação dele. Testes usam dados fictícios. Quem roda
+  o comando consegue assumir a conta: confirme pessoalmente quem pediu.
 
 ### Grupos sem dono
 
@@ -1359,7 +1392,7 @@ Erros
 
 | Status | `code` | Quando |
 | --- | --- | --- |
-| `400` | `validation_error` | campo inválido |
+| `400` | `validation_error` | campo inválido; `same_password` em `new_password` igual à atual |
 | `401` | `invalid_credentials` | e-mail ou senha errados, ou conta já atualizada |
 | `409` | `phone_taken` | o telefone é de outra conta |
 | `429` | `too_many_attempts` | [limite](#limite-de-tentativas) |
