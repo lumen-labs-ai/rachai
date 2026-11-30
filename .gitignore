@@ -165,3 +165,6 @@ __pycache__/
 
 # Ambiente local (nunca versionar)
 .env
+# Backups do banco têm dados pessoais (infra/backup-banco.ps1)
+backups/
+*.dump
