@@ -180,3 +180,46 @@ O script não tem segredos. Se a variável de ambiente `GITHUB_TOKEN` estiver de
 ele a usa só para consultar a API do GitHub (evita o limite de requisições sem login).
 Não é obrigatória, porque o repositório é público. O IP da rede não vai para o
 repositório: ele é detectado ou informado na hora.
+
+## Backup e restauração do banco
+
+Os backups têm dados pessoais: ficam **fora do repositório**. O `.gitignore` também bloqueia
+`backups/` e `*.dump`, mas a proteção principal é a pasta escolhida.
+
+Requisitos: Windows 11, Docker Desktop aberto, e o serviço `db` ligado
+(`docker compose up -d db`). Rode na raiz do repositório.
+
+### Fazer um backup
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\infra\backup-banco.ps1
+```
+
+- Gera um arquivo `rachai-AAAAMMDD-HHMMSS.dump` em `%USERPROFILE%\rachai-backups` (padrão).
+  Para outra pasta: `-Dir <caminho>`.
+- Não altera o banco. Confere se o arquivo pode ser lido antes de salvar.
+- Nunca sobrescreve arquivo existente. Se a pasta estiver dentro do repositório, recusa.
+- Se o `db` estiver parado, recusa e diz como subir.
+
+### Restaurar
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\infra\restaurar-banco.ps1 -Arquivo <arquivo.dump>
+```
+
+- Por padrão, restaura em um banco **novo** (`rachai_restaurado_<data>`). Não apaga nada.
+- Para outro nome: `-BancoDestino <nome>` (letras minúsculas, números e `_`).
+- Se o banco de destino já existir, recusa. Só com `-SobrescreverBanco` ele é apagado e
+  recriado. Essa ação é **irreversível**; o script avisa quando o destino é o banco principal.
+- O arquivo é conferido antes de qualquer alteração: um arquivo corrompido não cria banco
+  nem apaga nada.
+- Para a API usar o banco restaurado, troque `POSTGRES_DB` no `.env` e recrie o serviço.
+
+Para o projeto Compose de outra pasta ou de teste, defina `COMPOSE_PROJECT_NAME` antes de
+rodar. Os scripts sempre usam o container `db` daquele projeto.
+
+### O que não é coberto
+
+- Backup agendado: é manual. Um agendamento seria outro passo, com aprovação.
+- Cópia para fora do computador (nuvem, outro disco): não é feita pelo script.
+- Arquivos de upload (se houver): os scripts cobrem só o PostgreSQL.
